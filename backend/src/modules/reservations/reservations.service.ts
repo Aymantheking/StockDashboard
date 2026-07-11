@@ -40,10 +40,10 @@ export class ReservationsService implements OnModuleInit {
       where: { reference: "NUCLEO-F446RE" },
     })
     const ahmed = await this.collaboratorsRepository.findOne({
-      where: { email: "ahmed.b@bertrandt.com" },
+      where: { email: "ahmed.b@scalian.com" },
     })
     const sara = await this.collaboratorsRepository.findOne({
-      where: { email: "sara.m@bertrandt.com" },
+      where: { email: "sara.m@scalian.com" },
     })
 
     if (raspberryPi && ahmed && raspberryPi.availableQuantity >= 1) {

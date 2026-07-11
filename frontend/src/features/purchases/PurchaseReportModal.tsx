@@ -2,7 +2,11 @@ import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import * as XLSX from "xlsx-js-style"
 import type { Purchase } from "./purchasesTypes"
-import { addPdfFooter, loadLogoDataUrl } from "../../shared/utils/downloadReports"
+import {
+  addPdfFooter,
+  addPdfHeaderLogo,
+  loadLogoDataUrl,
+} from "../../shared/utils/downloadReports"
 import { formatRequestedAt } from "../../shared/utils/formatDate"
 export function getPurchaseReceiveMissingFields(purchase: Purchase) {
   const missingFields: string[] = []
@@ -61,11 +65,13 @@ export async function createPurchaseReportPdf(
       doc.addPage()
     }
     if (logo) {
-      doc.addImage(logo, "PNG", 14, 10, 42, 13)
+      addPdfHeaderLogo(doc, logo, { top: 10 })
     }
     doc.setFont("helvetica", "bold")
     doc.setFontSize(20)
-    doc.text("Purchase Report", 14, 36)
+    doc.setTextColor(78, 45, 140)
+    doc.text("Scalian Inventory System - Purchase Report", 14, 36)
+    doc.setTextColor(36, 32, 56)
     doc.setFont("helvetica", "normal")
     doc.setFontSize(10)
     doc.text(`Purchase #${purchase.id}`, 14, 43)
@@ -77,7 +83,7 @@ export async function createPurchaseReportPdf(
       ),
       theme: "grid",
       styles: { fontSize: 9, cellPadding: 2.5, overflow: "linebreak" },
-      headStyles: { fillColor: [31, 41, 55] },
+      headStyles: { fillColor: [78, 45, 140], textColor: [255, 255, 255] },
       columnStyles: { 0: { fontStyle: "bold", cellWidth: 52 } },
     })
   })
@@ -90,7 +96,7 @@ export function downloadPurchaseReportXlsx(purchase: Purchase, createdBy: string
   const generatedAt = new Date().toLocaleString()
   const reportRows = getPurchaseReportRows(purchase, createdBy)
   const worksheet = XLSX.utils.aoa_to_sheet([
-    ["Bertrandt Inventory System - Purchase Report", ""],
+    ["Scalian Inventory System - Purchase Report", ""],
     ["Generated date", generatedAt],
     ["Purchase ID", purchase.id],
     [],
@@ -117,7 +123,7 @@ export function downloadPurchaseReportXlsx(purchase: Purchase, createdBy: string
   const titleCell = worksheet.A1
   titleCell.s = {
     font: { bold: true, sz: 16, color: { rgb: "FFFFFF" } },
-    fill: { fgColor: { rgb: "1F2937" } },
+    fill: { fgColor: { rgb: "4E2D8C" } },
     alignment: { horizontal: "center", vertical: "center" },
   }
   worksheet.B1.s = titleCell.s
@@ -125,7 +131,7 @@ export function downloadPurchaseReportXlsx(purchase: Purchase, createdBy: string
   ;["A2", "A3"].forEach((address) => {
     worksheet[address].s = {
       font: { bold: true },
-      fill: { fgColor: { rgb: "FFF2CC" } },
+      fill: { fgColor: { rgb: "EFEAFB" } },
       border,
       alignment: { vertical: "center" },
     }
@@ -136,7 +142,7 @@ export function downloadPurchaseReportXlsx(purchase: Purchase, createdBy: string
   ;["A5", "B5"].forEach((address) => {
     worksheet[address].s = {
       font: { bold: true, color: { rgb: "FFFFFF" } },
-      fill: { fgColor: { rgb: "1F2937" } },
+      fill: { fgColor: { rgb: "4E2D8C" } },
       border,
       alignment: { horizontal: "center", vertical: "center" },
     }
@@ -146,7 +152,7 @@ export function downloadPurchaseReportXlsx(purchase: Purchase, createdBy: string
     const row = index + 6
     worksheet[`A${row}`].s = {
       font: { bold: true },
-      fill: { fgColor: { rgb: "F3F4F6" } },
+      fill: { fgColor: { rgb: "F7F5FC" } },
       border,
       alignment: { vertical: "top", wrapText: true },
     }

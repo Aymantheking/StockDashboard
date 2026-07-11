@@ -1,1 +1,144 @@
 @import "tailwindcss";
+
+:root {
+  --primary: #4e2d8c;
+  --primary-dark: #38236e;
+  --magenta: #d0006f;
+  --teal: #63d2b2;
+  --background: #f7f5fc;
+  --card: #ffffff;
+  --border: #e5e1f2;
+  --text: #242038;
+  --text-secondary: #6d6784;
+  --hover: #efeafb;
+  --light-purple: #a896d8;
+  --chart-gray: #8b879b;
+  --sidebar-hover: #49327c;
+  --magenta-soft: #fce5f1;
+  --teal-soft: #ddf7ef;
+  --teal-dark: #286c5c;
+  --shadow-card: 0 8px 24px rgb(56 35 110 / 0.08);
+
+  /* Keep legacy utility classes visually aligned with the Scalian system. */
+  --color-yellow-50: var(--background);
+  --color-yellow-100: var(--hover);
+  --color-yellow-200: var(--border);
+  --color-yellow-300: var(--light-purple);
+  --color-yellow-400: var(--primary);
+  --color-yellow-500: var(--primary-dark);
+  --color-yellow-700: var(--primary);
+  --color-yellow-800: var(--primary-dark);
+  --color-green-50: #f0fbf8;
+  --color-green-100: #ddf7ef;
+  --color-green-200: #bceedd;
+  --color-green-400: #63d2b2;
+  --color-green-600: #3b9f83;
+  --color-green-700: #286c5c;
+  --color-green-800: #20574b;
+  --color-purple-50: var(--background);
+  --color-purple-100: var(--hover);
+  --color-purple-300: var(--light-purple);
+  --color-purple-600: var(--primary);
+  --color-purple-700: var(--primary-dark);
+  --color-purple-800: var(--primary-dark);
+  --color-gray-200: var(--border);
+  --color-gray-500: var(--text-secondary);
+  --color-gray-600: var(--text-secondary);
+}
+
+html {
+  background: var(--background);
+}
+
+body {
+  min-width: 320px;
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+main h2 {
+  color: var(--primary);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+[class*="bg-yellow-400"][class*="text-black"] {
+  color: white;
+}
+
+button[class~="border"]:not([class*="border-"]) {
+  border-color: var(--primary);
+  color: var(--primary);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+button[class~="border"]:not([class*="border-"]):hover {
+  background: var(--hover);
+}
+
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  border-color: var(--border);
+  color: var(--text);
+  outline: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgb(78 45 140 / 0.13);
+}
+
+.bg-white.rounded-lg,
+.bg-white.rounded-2xl,
+.rounded-lg.bg-white,
+.rounded-2xl.bg-white {
+  border-color: var(--border);
+}
+
+.bg-white.rounded-lg,
+.rounded-lg.bg-white {
+  border-width: 1px;
+  box-shadow: var(--shadow-card);
+}
+
+table {
+  border-color: var(--border);
+}
+
+thead tr {
+  background: var(--hover) !important;
+  color: var(--primary-dark) !important;
+}
+
+tbody tr {
+  border-color: var(--border) !important;
+}
+
+tbody tr:hover {
+  background: color-mix(in srgb, var(--hover) 55%, white) !important;
+}
+
+tr.bg-yellow-50,
+tr.bg-yellow-100 {
+  background: var(--hover) !important;
+}
+
+::selection {
+  background: rgb(78 45 140 / 0.2);
+}

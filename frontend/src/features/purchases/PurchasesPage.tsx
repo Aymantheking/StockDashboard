@@ -33,7 +33,10 @@ import { usePageSelection } from "../../shared/hooks/usePageSelection"
 import { getPageItems } from "../../shared/hooks/usePagination"
 import type { Division } from "../../shared/types/organization"
 import { getTodayDate, isPastDate } from "../../shared/utils/formatDate"
-import { loadLogoDataUrl } from "../../shared/utils/downloadReports"
+import {
+  addPdfHeaderLogo,
+  loadLogoDataUrl,
+} from "../../shared/utils/downloadReports"
 import { isHighlightTarget } from "../../shared/utils/navigation"
 import type { AuthUser } from "../auth/authTypes"
 import type { Supplier } from "../suppliers/suppliersTypes"
@@ -396,12 +399,14 @@ export function PurchasesPage({
     const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" })
     try {
       const logo = await loadLogoDataUrl()
-      doc.addImage(logo, "PNG", 14, 8, 42, 13)
+      addPdfHeaderLogo(doc, logo, { top: 8 })
     } catch {
       // The export remains usable if the logo cannot be loaded.
     }
+    doc.setTextColor(78, 45, 140)
     doc.setFontSize(18)
-    doc.text("Purchase List", 14, 30)
+    doc.text("Scalian Inventory System - Purchase List", 14, 30)
+    doc.setTextColor(36, 32, 56)
     autoTable(doc, {
       startY: 36,
       head: [[
@@ -432,14 +437,13 @@ export function PurchasesPage({
       ]),
       theme: "grid",
       styles: { fontSize: 8, cellPadding: 2 },
-      headStyles: { fillColor: [31, 41, 55] },
+      headStyles: { fillColor: [78, 45, 140], textColor: [255, 255, 255] },
     })
     doc.save(`purchase-list-${getTodayDate()}.pdf`)
   }
 
   function exportPurchaseListXlsx() {
-    const worksheet = XLSX.utils.json_to_sheet(
-      filteredPurchases.map((purchase) => ({
+    const exportRows = filteredPurchases.map((purchase) => ({
         ID: purchase.id,
         Item: purchase.itemName,
         Category: purchase.category,
@@ -461,7 +465,29 @@ export function PurchasesPage({
         "Created at": purchase.createdAt,
         "Updated at": purchase.updatedAt,
       }))
-    )
+    const worksheet = XLSX.utils.aoa_to_sheet([
+      ["Scalian Inventory System - Purchase List"],
+      ["Generated date", new Date().toLocaleString()],
+    ])
+    XLSX.utils.sheet_add_json(worksheet, exportRows, { origin: "A3" })
+    worksheet["!merges"] = [XLSX.utils.decode_range("A1:S1")]
+    worksheet.A1.s = {
+      font: { bold: true, sz: 16, color: { rgb: "FFFFFF" } },
+      fill: { fgColor: { rgb: "4E2D8C" } },
+      alignment: { horizontal: "center", vertical: "center" },
+    }
+    worksheet["!rows"] = [{ hpt: 28 }, { hpt: 20 }]
+    const sheetRange = XLSX.utils.decode_range(worksheet["!ref"] || "A1:A1")
+    for (let column = sheetRange.s.c; column <= sheetRange.e.c; column += 1) {
+      const headerCell = worksheet[XLSX.utils.encode_cell({ r: 2, c: column })]
+      if (headerCell) {
+        headerCell.s = {
+          font: { bold: true, color: { rgb: "FFFFFF" } },
+          fill: { fgColor: { rgb: "4E2D8C" } },
+          alignment: { horizontal: "center", vertical: "center" },
+        }
+      }
+    }
     const workbook = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(workbook, worksheet, "Purchases")
     XLSX.writeFile(workbook, `purchase-list-${getTodayDate()}.xlsx`)
@@ -900,8 +926,10 @@ function PurchaseStatusBadge({ status }: { status: PurchaseStatus }) {
       ? "bg-green-100 text-green-800"
     : status === "Cancelled"
         ? "bg-gray-100 text-gray-800"
-        : status === "Ordered" || status === "In Transit"
+        : status === "In Transit"
           ? "bg-blue-100 text-blue-800"
+          : status === "Ordered"
+            ? "bg-[#EFEAFB] text-[#4E2D8C]"
           : status === "Approved"
             ? "bg-green-100 text-green-800"
             : "bg-yellow-100 text-yellow-800"

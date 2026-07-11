@@ -20,6 +20,9 @@ type CollaboratorInput = Omit<
   "id" | "createdAt" | "updatedAt" | "reservations"
 >
 
+const LEGACY_EMAIL_DOMAIN = "@bertrandt.com"
+const SCALIAN_EMAIL_DOMAIN = "@scalian.com"
+
 @Injectable()
 export class CollaboratorsService implements OnModuleInit {
   constructor(
@@ -30,6 +33,7 @@ export class CollaboratorsService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    await this.migrateLegacyEmailDomains()
     const count = await this.collaboratorsRepository.count()
 
     if (count > 0) {
@@ -39,33 +43,53 @@ export class CollaboratorsService implements OnModuleInit {
     await this.collaboratorsRepository.save([
       this.collaboratorsRepository.create({
         name: "Ayman Douah",
-        email: "ayman.douah@bertrandt.com",
+        email: "ayman.douah@scalian.com",
         division: Division.Admin,
         group: CollaboratorGroup.Group1,
         role: "Inventory Manager",
       }),
       this.collaboratorsRepository.create({
         name: "Ahmed B.",
-        email: "ahmed.b@bertrandt.com",
+        email: "ahmed.b@scalian.com",
         division: Division.Division1,
         group: CollaboratorGroup.Group2,
         role: "Embedded Engineer",
       }),
       this.collaboratorsRepository.create({
         name: "Sara M.",
-        email: "sara.m@bertrandt.com",
+        email: "sara.m@scalian.com",
         division: Division.Division2,
         group: CollaboratorGroup.Group3,
         role: "Validation Engineer",
       }),
       this.collaboratorsRepository.create({
         name: "Youssef A.",
-        email: "youssef.a@bertrandt.com",
+        email: "youssef.a@scalian.com",
         division: Division.Division3,
         group: CollaboratorGroup.Group4,
         role: "Hardware Technician",
       }),
     ])
+  }
+
+  private async migrateLegacyEmailDomains() {
+    const collaborators = await this.collaboratorsRepository.find()
+    const legacyCollaborators = collaborators.filter((collaborator) =>
+      collaborator.email.toLowerCase().endsWith(LEGACY_EMAIL_DOMAIN)
+    )
+
+    await Promise.all(
+      legacyCollaborators.map((collaborator) => {
+        const localPart = collaborator.email.slice(
+          0,
+          -LEGACY_EMAIL_DOMAIN.length
+        )
+        return this.collaboratorsRepository.save({
+          ...collaborator,
+          email: `${localPart}${SCALIAN_EMAIL_DOMAIN}`,
+        })
+      })
+    )
   }
 
   findAll() {

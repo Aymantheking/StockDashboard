@@ -218,7 +218,7 @@ function App() {
       "Tools",
       "Other",
     ],
-    appName: "Bertrandt Inventory System",
+    appName: "Scalian Inventory System",
   })
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const [settingsSuccess, setSettingsSuccess] = useState("")
@@ -400,6 +400,7 @@ function App() {
       setAppSettings((current) => ({
         ...current,
         ...data,
+        appName: "Scalian Inventory System",
         stockLocations: data.stockLocations?.length
           ? data.stockLocations
           : current.stockLocations,

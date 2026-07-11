@@ -2,9 +2,13 @@ import { useState, type Dispatch, type FormEvent, type SetStateAction } from "re
 import { getAuthEndpoint } from "./authApi"
 import type { AuthResponse } from "./authTypes"
 import type { CollaboratorGroup, Division } from "../../shared/types/organization"
+import Logo from "../../assets/Logo.png"
+import loginBackground from "../../assets/Background.jpg"
+import signupBackground from "../../assets/Background2.jpg"
 
 const divisions: Division[] = ["Division 1", "Division 2", "Division 3", "Division 4", "Admin"]
 const collaboratorGroups: CollaboratorGroup[] = ["Group 1", "Group 2", "Group 3", "Group 4"]
+const registrationEmailDomain = "@scalian.com"
 export function LoginPage({
   authError,
   onLogin,
@@ -36,7 +40,7 @@ export function LoginPage({
       setForgotMessage("")
 
       if (mode === "signup") {
-        if (!email.toLowerCase().endsWith("@bertrandt.com")) {
+        if (!email.toLowerCase().endsWith(registrationEmailDomain)) {
           throw new Error("signup-email")
         }
 
@@ -77,7 +81,7 @@ export function LoginPage({
       onLogin(authResponse)
     } catch (error) {
       if ((error as Error).message === "signup-email") {
-        setAuthError("Email must end with @bertrandt.com")
+        setAuthError("Please use your corporate email address")
       } else if ((error as Error).message === "signup-password") {
         setAuthError("Passwords do not match")
       } else {
@@ -93,50 +97,29 @@ export function LoginPage({
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 flex items-center justify-center p-6">
-      <div className="grid w-full max-w-6xl overflow-hidden rounded-2xl bg-white shadow-2xl lg:grid-cols-[1.05fr_0.95fr]">
-        <section
-          className="relative hidden overflow-hidden bg-cover bg-center p-10 text-white lg:flex lg:flex-col lg:justify-between"
-          style={{
-            backgroundImage: `url(${mode === "login" ? "/Background.jpg" : "/Background2.jpg"})`,
-          }}
-        >
-          <div className="absolute inset-0 bg-black/65" />
-          <div className="relative">
-            <p className="mb-6 text-sm font-semibold uppercase tracking-[0.25em] text-yellow-400">
-              Internal Platform
-            </p>
-            <h1 className="max-w-lg text-5xl font-bold leading-tight">
-              Bertrandt Inventory System
-            </h1>
-            <p className="mt-6 max-w-xl text-lg text-gray-300">
-              Manage electronic parts, reservations, borrowing, and purchase
-              requests in one internal platform.
-            </p>
-          </div>
-          <div className="relative rounded-2xl border border-white/10 bg-white/10 p-6 backdrop-blur-sm">
-            <div className="mb-5 h-2 w-24 rounded-full bg-yellow-400" />
-            <div className="grid grid-cols-3 gap-3">
-              <div className="h-24 rounded-xl bg-yellow-400" />
-              <div className="h-24 rounded-xl bg-white/20" />
-              <div className="h-24 rounded-xl bg-gray-700" />
-            </div>
-          </div>
-        </section>
-
-        <div className="w-full max-w-md p-8 lg:mx-auto lg:self-center">
+    <div
+      className="relative flex min-h-screen items-center justify-center bg-cover bg-center bg-no-repeat p-6"
+      style={{
+        backgroundImage: `url(${mode === "login" ? loginBackground : signupBackground})`,
+      }}
+    >
+      <div className="absolute inset-0 bg-[rgb(36_32_56_/_0.55)]" />
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-white/50 bg-white p-8 shadow-[0_24px_70px_rgb(36_32_56_/_0.28)]">
+        <div className="w-full">
           <div className="flex items-center justify-between mb-8">
             <div>
-              <h1 className="text-2xl font-bold">Stock Dashboard</h1>
+              <h1 className="text-2xl font-bold text-[var(--primary)]">
+                Scalian Inventory System
+              </h1>
               <p className="text-sm text-gray-500">
                 {mode === "login" ? "Local access" : "Create collaborator account"}
               </p>
             </div>
 
             <img
-              src="/logo.png"
-              alt="Bertrandt"
-              className="h-12 w-auto object-contain"
+              src={Logo}
+              alt="Scalian"
+              className="h-auto w-32 shrink-0 object-contain"
             />
           </div>
 
@@ -236,7 +219,7 @@ export function LoginPage({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full rounded bg-yellow-400 px-4 py-2 font-semibold text-black disabled:opacity-60"
+              className="w-full rounded bg-[var(--primary)] px-4 py-2 font-semibold text-white transition hover:bg-[var(--primary-dark)] disabled:opacity-60"
             >
               {isSubmitting
                 ? mode === "login"
@@ -255,7 +238,7 @@ export function LoginPage({
                 setAuthError("")
                 setForgotMessage("")
               }}
-              className="font-semibold text-yellow-700"
+              className="font-semibold text-[var(--primary)]"
             >
               {mode === "login"
                 ? "Create a collaborator account"
@@ -308,7 +291,7 @@ export function LoginPage({
                     "Reset request noted. Please contact your StockDashboard administrator."
                   )
                 }
-                className="rounded bg-yellow-400 px-4 py-2 font-semibold text-black"
+                className="rounded bg-[var(--primary)] px-4 py-2 font-semibold text-white transition hover:bg-[var(--primary-dark)]"
               >
                 Send reset request
               </button>

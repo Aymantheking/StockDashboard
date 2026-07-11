@@ -31,6 +31,9 @@ type UpdateUserAssignmentInput = {
   managedDivision?: Division | null
 }
 
+const LEGACY_EMAIL_DOMAIN = "@bertrandt.com"
+const SCALIAN_EMAIL_DOMAIN = "@scalian.com"
+
 @Injectable()
 export class UsersService implements OnModuleInit {
   constructor(
@@ -40,9 +43,29 @@ export class UsersService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    await this.migrateLegacyEmailDomains()
     await this.ensureDefaultUsers()
     await this.ensureManagedDivisionDefaults()
     await this.ensureTestUsers()
+  }
+
+  private async migrateLegacyEmailDomains() {
+    const users = await this.usersRepository.find({ order: { id: "ASC" } })
+    const legacyUsers = users.filter((user) =>
+      user.email.toLowerCase().endsWith(LEGACY_EMAIL_DOMAIN)
+    )
+
+    for (const user of legacyUsers) {
+      const localPart = user.email.slice(0, -LEGACY_EMAIL_DOMAIN.length)
+      const scalianEmail = `${localPart}${SCALIAN_EMAIL_DOMAIN}`
+      const existingScalianUser = await this.findByEmail(scalianEmail)
+
+      // Preserve both IDs if a previous startup already created the new seed.
+      user.email = existingScalianUser
+        ? `${localPart}.legacy-${user.id}${SCALIAN_EMAIL_DOMAIN}`
+        : scalianEmail
+      await this.usersRepository.save(user)
+    }
   }
 
   findAll() {
@@ -221,7 +244,7 @@ export class UsersService implements OnModuleInit {
     const users: CreateUserInput[] = [
       {
         name: "Admin One",
-        email: "admin1@bertrandt.com",
+        email: "admin1@scalian.com",
         password,
         role: UserRole.Admin,
         division: Division.Admin,
@@ -231,7 +254,7 @@ export class UsersService implements OnModuleInit {
       },
       {
         name: "Manager Division 1",
-        email: "manager.div1@bertrandt.com",
+        email: "manager.div1@scalian.com",
         password,
         role: UserRole.InventoryManager,
         division: Division.Division1,
@@ -241,7 +264,7 @@ export class UsersService implements OnModuleInit {
       },
       {
         name: "Manager Division 2",
-        email: "manager.div2@bertrandt.com",
+        email: "manager.div2@scalian.com",
         password,
         role: UserRole.InventoryManager,
         division: Division.Division2,
@@ -251,7 +274,7 @@ export class UsersService implements OnModuleInit {
       },
       {
         name: "Manager Division 3",
-        email: "manager.div3@bertrandt.com",
+        email: "manager.div3@scalian.com",
         password,
         role: UserRole.InventoryManager,
         division: Division.Division3,
@@ -261,7 +284,7 @@ export class UsersService implements OnModuleInit {
       },
       {
         name: "Manager Division 4",
-        email: "manager.div4@bertrandt.com",
+        email: "manager.div4@scalian.com",
         password,
         role: UserRole.InventoryManager,
         division: Division.Division4,
@@ -271,7 +294,7 @@ export class UsersService implements OnModuleInit {
       },
       {
         name: "Collaborator Division 1",
-        email: "collab.div1@bertrandt.com",
+        email: "collab.div1@scalian.com",
         password,
         role: UserRole.Collaborator,
         division: Division.Division1,
@@ -281,7 +304,7 @@ export class UsersService implements OnModuleInit {
       },
       {
         name: "Collaborator Division 2",
-        email: "collab.div2@bertrandt.com",
+        email: "collab.div2@scalian.com",
         password,
         role: UserRole.Collaborator,
         division: Division.Division2,
@@ -291,7 +314,7 @@ export class UsersService implements OnModuleInit {
       },
       {
         name: "Collaborator Division 3",
-        email: "collab.div3@bertrandt.com",
+        email: "collab.div3@scalian.com",
         password,
         role: UserRole.Collaborator,
         division: Division.Division3,
@@ -301,7 +324,7 @@ export class UsersService implements OnModuleInit {
       },
       {
         name: "Collaborator Division 4",
-        email: "collab.div4@bertrandt.com",
+        email: "collab.div4@scalian.com",
         password,
         role: UserRole.Collaborator,
         division: Division.Division4,
@@ -311,7 +334,7 @@ export class UsersService implements OnModuleInit {
       },
       {
         name: "Viewer User",
-        email: "viewer@bertrandt.com",
+        email: "viewer@scalian.com",
         password,
         role: UserRole.Viewer,
         division: Division.Division1,

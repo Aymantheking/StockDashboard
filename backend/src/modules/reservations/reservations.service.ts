@@ -1,11 +1,15 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   OnModuleInit,
 } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
 import { Repository } from "typeorm"
+import { AuthenticatedUser } from "../../common/authenticated-request"
+import { assertCanManageDivision, assertCanViewPart, assertPartForDivision, canViewDivision, canViewPart } from "../../common/division-access"
+import { UserRole } from "../users/user.entity"
 import { Collaborator } from "../collaborators/collaborator.entity"
 import { Part } from "../parts/part.entity"
 import { Reservation, ReservationStatus } from "./reservation.entity"
@@ -27,6 +31,7 @@ export class ReservationsService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    const seedUser: AuthenticatedUser = { id: 0, email: "", role: UserRole.Admin }
     const count = await this.reservationsRepository.count()
 
     if (count > 0) {
@@ -53,7 +58,7 @@ export class ReservationsService implements OnModuleInit {
         quantity: 1,
         expectedReturnDate: "2026-06-10",
         status: ReservationStatus.Borrowed,
-      })
+      }, seedUser)
     }
 
     if (fallbackPart && sara && fallbackPart.availableQuantity >= 1) {
@@ -63,18 +68,19 @@ export class ReservationsService implements OnModuleInit {
         quantity: 1,
         expectedReturnDate: "2026-06-07",
         status: ReservationStatus.Reserved,
-      })
+      }, seedUser)
     }
   }
 
-  findAll() {
-    return this.reservationsRepository.find({
+  async findAll(user: AuthenticatedUser) {
+    const reservations = await this.reservationsRepository.find({
       relations: { collaborator: true, part: true },
       order: { id: "ASC" },
     })
+    return reservations.filter(reservation => canViewDivision(reservation.collaborator?.division, user) && canViewPart(reservation.part, user))
   }
 
-  async findOne(id: number) {
+  async findOne(id: number, user: AuthenticatedUser) {
     const reservation = await this.reservationsRepository.findOne({
       where: { id },
       relations: { collaborator: true, part: true },
@@ -84,16 +90,24 @@ export class ReservationsService implements OnModuleInit {
       throw new NotFoundException(`Reservation with id ${id} not found`)
     }
 
+    if (!canViewDivision(reservation.collaborator?.division, user)) {
+      throw new ForbiddenException("Reservation is outside your division")
+    }
+    assertCanViewPart(reservation.part, user)
     return reservation
   }
 
-  async create(input: ReservationInput) {
+  async create(input: ReservationInput, user: AuthenticatedUser) {
+    input = this.safeInput(input) as ReservationInput
     this.validateReservationInput(input)
 
     const [part, collaborator] = await Promise.all([
       this.findPart(input.partId),
       this.findCollaborator(input.collaboratorId),
     ])
+    assertCanManageDivision(collaborator.division, user)
+    assertCanViewPart(part, user)
+    assertPartForDivision(part, collaborator.division)
 
     if (this.shouldHoldQuantity(input.status)) {
       await this.applyHeldQuantity(part, input.status, input.quantity)
@@ -108,8 +122,10 @@ export class ReservationsService implements OnModuleInit {
     return this.reservationsRepository.save(reservation)
   }
 
-  async update(id: number, input: Partial<ReservationInput>) {
-    const reservation = await this.findOne(id)
+  async update(id: number, input: Partial<ReservationInput>, user: AuthenticatedUser) {
+    const reservation = await this.findOne(id, user)
+    assertCanManageDivision(reservation.collaborator.division, user)
+    input = this.safeInput(input)
     const updatedReservation = { ...reservation, ...input }
 
     this.validateReservationInput(updatedReservation)
@@ -118,6 +134,9 @@ export class ReservationsService implements OnModuleInit {
       this.findPart(updatedReservation.partId),
       this.findCollaborator(updatedReservation.collaboratorId),
     ])
+    assertCanManageDivision(collaborator.division, user)
+    assertCanViewPart(part, user)
+    assertPartForDivision(part, collaborator.division)
     if (this.shouldHoldQuantity(reservation.status)) {
       const previousPart = await this.findPart(reservation.partId)
       await this.releaseHeldQuantity(
@@ -139,13 +158,16 @@ export class ReservationsService implements OnModuleInit {
       ...updatedReservation,
       collaboratorId: collaborator.id,
       partId: part.id,
+      collaborator,
+      part,
     })
 
     return this.reservationsRepository.save(reservation)
   }
 
-  async remove(id: number) {
-    const reservation = await this.findOne(id)
+  async remove(id: number, user: AuthenticatedUser) {
+    const reservation = await this.findOne(id, user)
+    assertCanManageDivision(reservation.collaborator.division, user)
 
     if (this.shouldHoldQuantity(reservation.status)) {
       const part = await this.findPart(reservation.partId)
@@ -156,8 +178,9 @@ export class ReservationsService implements OnModuleInit {
     return { deleted: true }
   }
 
-  async markBorrowed(id: number) {
-    const reservation = await this.findOne(id)
+  async markBorrowed(id: number, user: AuthenticatedUser) {
+    const reservation = await this.findOne(id, user)
+    assertCanManageDivision(reservation.collaborator.division, user)
 
     if (reservation.status === ReservationStatus.Returned) {
       throw new BadRequestException("returned reservation cannot be borrowed")
@@ -182,8 +205,9 @@ export class ReservationsService implements OnModuleInit {
     return this.reservationsRepository.save(reservation)
   }
 
-  async returnReservation(id: number) {
-    const reservation = await this.findOne(id)
+  async returnReservation(id: number, user: AuthenticatedUser) {
+    const reservation = await this.findOne(id, user)
+    assertCanManageDivision(reservation.collaborator.division, user)
 
     if (reservation.status === ReservationStatus.Returned) {
       throw new BadRequestException("returned reservation cannot be returned twice")
@@ -218,6 +242,11 @@ export class ReservationsService implements OnModuleInit {
     ) {
       throw new BadRequestException("status is invalid")
     }
+  }
+
+  private safeInput(input: Partial<ReservationInput>): Partial<ReservationInput> {
+    const fields: (keyof ReservationInput)[] = ["collaboratorId", "partId", "quantity", "expectedReturnDate", "status"]
+    return Object.fromEntries(fields.filter(key => input[key] !== undefined).map(key => [key, input[key]]))
   }
 
   private shouldHoldQuantity(status: ReservationStatus) {

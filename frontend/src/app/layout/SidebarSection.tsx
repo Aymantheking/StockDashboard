@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ComponentType } from "react"
 import {
   BarChart3,
+  Building2,
+  Map,
+  Armchair,
   Boxes,
   CalendarCheck,
   ChevronDown,
@@ -29,6 +32,7 @@ export function SidebarSection({
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     Inventory: true,
     Contacts: true,
+    "Office Management": true,
   })
   const [hoveredSection, setHoveredSection] = useState<string | null>(null)
   const [submenuTop, setSubmenuTop] = useState(0)
@@ -64,6 +68,10 @@ export function SidebarSection({
     Purchase: ShoppingCart,
     Analytics: BarChart3,
     Settings,
+    "Office Map": Map,
+    "Workstation Assignments": Armchair,
+    "Meeting Room Reservations": CalendarCheck,
+    "My Workspace": Building2,
   }
   const sections = [
     {
@@ -76,6 +84,12 @@ export function SidebarSection({
       title: "Inventory",
       icon: Package,
       pages: ["Inventory", "Reservations", "Requests", "My Requests"],
+      collapsible: true,
+    },
+    {
+      title: "Office Management",
+      icon: Building2,
+      pages: ["Office Map", "Workstation Assignments", "Meeting Room Reservations", "My Workspace", "Workspace Requests"],
       collapsible: true,
     },
     {

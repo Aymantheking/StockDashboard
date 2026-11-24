@@ -1,3 +1,8 @@
+import { EmployeeWorkspaceAdministration } from "../office/EmployeeWorkspaceAdministration"
+import { officeCall, useOfficeFetch, useOfficeRevision } from "../office/officeApi"
+import { Modal } from "../../shared/components/Modal"
+import { WorkspaceProfile } from "../office/WorkspacePanel"
+import type { ApiFetch } from "../../shared/api/apiClient"
 import { useEffect, useState } from "react"
 import { Eye, Pencil, Trash2 } from "lucide-react"
 import { BulkActionBar as BulkToolbar } from "../../shared/components/BulkActionBar"
@@ -47,6 +52,8 @@ export function CollaboratorsPage({
   setCollaboratorsError,
   canManageCollaborators,
   currentUser,
+  apiFetch,
+  onNavigate,
 }: {
   collaborators: Collaborator[]
   isLoadingCollaborators: boolean
@@ -58,7 +65,19 @@ export function CollaboratorsPage({
   setCollaboratorsError: React.Dispatch<React.SetStateAction<string | null>>
   canManageCollaborators: boolean
   currentUser: AuthUser
+  apiFetch: ApiFetch
+  onNavigate: (page: string) => void
 }) {
+  const workspaceApi = useOfficeFetch(apiFetch), workspaceRevision = useOfficeRevision()
+  const [workspaceEmployeeIds, setWorkspaceEmployeeIds] = useState<number[]>([])
+  useEffect(() => {
+    let active = true
+    officeCall(workspaceApi.current, "employees").then((items: { id: number }[]) => {
+      if (active) setWorkspaceEmployeeIds(items.map(item => item.id))
+    }).catch(() => { if (active) setWorkspaceEmployeeIds([]) })
+    return () => { active = false }
+  }, [workspaceApi, workspaceRevision, currentUser.id])
+  const [workspaceEmployee, setWorkspaceEmployee] = useState<number | null>(null)
   const [search, setSearch] = useState("")
   const [advancedFilters, setAdvancedFilters] = useState<FilterCondition[]>([])
   const [advancedMatchMode, setAdvancedMatchMode] =
@@ -323,6 +342,7 @@ export function CollaboratorsPage({
                             />
                           )}
 
+                          {workspaceEmployeeIds.includes(collaborator.id) && <button type="button" className="rounded border px-2 py-1 text-sm" onClick={() => setWorkspaceEmployee(collaborator.id)}>Workspace &amp; Equipment</button>}
                           <IconButton
                             icon={<Eye className="h-4 w-4" />}
                             label="View rating history"
@@ -363,6 +383,7 @@ export function CollaboratorsPage({
         />
       </div>
 
+      {workspaceEmployee && <Modal title="Employee profile" onClose={() => setWorkspaceEmployee(null)} maxWidth="max-w-5xl"><div className="office-profile-dialog">{currentUser.role === "Admin" && <EmployeeWorkspaceAdministration employeeId={workspaceEmployee} apiFetch={apiFetch} onSaved={()=>void reloadCollaborators()} />}<WorkspaceProfile apiFetch={apiFetch} employeeId={workspaceEmployee} onNavigate={onNavigate} /></div></Modal>}
       {isModalOpen && (
         <CollaboratorModal
           collaborator={editingCollaborator}

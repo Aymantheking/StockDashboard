@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   OnModuleInit,
@@ -7,6 +8,7 @@ import {
 import { InjectRepository } from "@nestjs/typeorm"
 import { Repository } from "typeorm"
 import { AuthenticatedUser } from "../../common/authenticated-request"
+import { canViewDivision } from "../../common/division-access"
 import { UserRole } from "../users/user.entity"
 import {
   Collaborator,
@@ -97,16 +99,16 @@ export class CollaboratorsService implements OnModuleInit {
   }
 
   async findAllForUser(user: AuthenticatedUser) {
-    if (user.role === UserRole.InventoryManager) {
-      return this.collaboratorsRepository.find({
-        where: {
-          division: (user.managedDivision || user.division) as Division,
-        },
-        order: { id: "ASC" },
-      })
-    }
+    const collaborators = await this.findAll()
+    return collaborators.filter(collaborator => canViewDivision(collaborator.division, user))
+  }
 
-    return this.findAll()
+  async findOneForUser(id: number, user: AuthenticatedUser) {
+    const collaborator = await this.findOne(id)
+    if (!canViewDivision(collaborator.division, user)) {
+      throw new ForbiddenException("Collaborator is outside your division")
+    }
+    return collaborator
   }
 
   async findOne(id: number) {
@@ -143,7 +145,8 @@ export class CollaboratorsService implements OnModuleInit {
     return { deleted: true }
   }
 
-  getRatingHistory(collaboratorId: number) {
+  async getRatingHistory(collaboratorId: number, user: AuthenticatedUser) {
+    await this.findOneForUser(collaboratorId, user)
     return this.ratingHistoryRepository.find({
       where: { collaboratorId },
       order: { createdAt: "DESC" },
@@ -154,13 +157,14 @@ export class CollaboratorsService implements OnModuleInit {
     collaboratorId: number,
     newRating: number,
     reason: string,
-    changedBy: string
+    changedBy: string,
+    user: AuthenticatedUser
   ) {
     if (newRating < 1 || newRating > 5) {
       throw new BadRequestException("rating must be between 1 and 5")
     }
 
-    const collaborator = await this.findOne(collaboratorId)
+    const collaborator = await this.findOneForUser(collaboratorId, user)
     const previousRating = collaborator.rating || 5
     collaborator.rating = Math.max(1, Math.min(5, newRating))
     await this.collaboratorsRepository.save(collaborator)

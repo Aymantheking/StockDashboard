@@ -7,6 +7,8 @@ import {
 import { InjectRepository } from "@nestjs/typeorm"
 import { Repository } from "typeorm"
 import { AuthenticatedUser } from "../../common/authenticated-request"
+import { assertCanManageDivision, assertCanViewPart, assertPartForDivision, canViewDivision, userDivision } from "../../common/division-access"
+import { Part } from "../parts/part.entity"
 import {
   Collaborator,
   CollaboratorGroup,
@@ -43,7 +45,9 @@ export class MissingItemRequestsService {
     private readonly collaboratorsRepository: Repository<Collaborator>,
     @InjectRepository(Purchase)
     private readonly purchasesRepository: Repository<Purchase>,
-    private readonly notificationsService: NotificationsService
+    private readonly notificationsService: NotificationsService,
+    @InjectRepository(Part)
+    private readonly partsRepository: Repository<Part>
   ) {}
 
   async findAll(user: AuthenticatedUser) {
@@ -72,6 +76,9 @@ export class MissingItemRequestsService {
   async create(input: CreateMissingItemRequestInput, user: AuthenticatedUser) {
     this.validateCreateInput(input)
     const collaborator = await this.findOrCreateCollaboratorForUser(user)
+    if (input.partId !== undefined && input.partId !== null) {
+      await this.assertAccessiblePart(input.partId, collaborator.division, user)
+    }
     const request = this.missingItemRequestsRepository.create({
       collaboratorId: collaborator.id,
       partId: input.partId || null,
@@ -105,6 +112,9 @@ export class MissingItemRequestsService {
   async approve(id: number, managerComment = "", user: AuthenticatedUser) {
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
+    if (request.partId) {
+      await this.assertAccessiblePart(request.partId, request.collaborator.division, user)
+    }
 
     if (request.status !== RequestStatus.Pending) {
       throw new BadRequestException("only pending requests can be approved")
@@ -219,24 +229,14 @@ export class MissingItemRequestsService {
     request: MissingItemRequest,
     user: AuthenticatedUser
   ) {
-    if (user.role === UserRole.Admin) {
-      return
-    }
-
-    if (!this.isInManagedDivision(request, user)) {
-      throw new ForbiddenException("request is outside your managed division")
-    }
+    assertCanManageDivision(request.collaborator?.division, user)
   }
 
   private isInManagedDivision(
     request: MissingItemRequest,
     user: AuthenticatedUser
   ) {
-    const managedDivision = user.managedDivision || user.division
-
-    return Boolean(
-      managedDivision && request.collaborator?.division === managedDivision
-    )
+    return user.role === UserRole.InventoryManager && canViewDivision(request.collaborator?.division, user)
   }
 
   private validateCreateInput(input: CreateMissingItemRequestInput) {
@@ -274,22 +274,42 @@ export class MissingItemRequestsService {
   }
 
   private async findOrCreateCollaboratorForUser(user: AuthenticatedUser) {
+    const division = this.requireDivision(user)
     const existingCollaborator = await this.collaboratorsRepository.findOne({
       where: { email: user.email },
     })
 
     if (existingCollaborator) {
+      if (existingCollaborator.division !== division) {
+        existingCollaborator.division = division
+        return this.collaboratorsRepository.save(existingCollaborator)
+      }
       return existingCollaborator
     }
 
     const collaborator = this.collaboratorsRepository.create({
       name: user.name || user.email,
       email: user.email,
-      division: (user.division as Division) || Division.Division1,
+      division,
       group: (user.group as CollaboratorGroup) || CollaboratorGroup.Group1,
       role: user.role || UserRole.Collaborator,
     })
 
     return this.collaboratorsRepository.save(collaborator)
+  }
+
+  private requireDivision(user: AuthenticatedUser): Division {
+    if (user.role === UserRole.Admin) return Division.Admin
+    const division = userDivision(user)
+    if (!division) throw new ForbiddenException("A valid division assignment is required")
+    return division
+  }
+
+  private async assertAccessiblePart(id: number, division: Division, user: AuthenticatedUser) {
+    if (!Number.isInteger(id)) throw new BadRequestException("partId must be an integer")
+    const part = await this.partsRepository.findOne({ where: { id } })
+    if (!part) throw new NotFoundException("Inventory part not found")
+    assertCanViewPart(part, user)
+    assertPartForDivision(part, division)
   }
 }

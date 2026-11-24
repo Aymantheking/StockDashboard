@@ -1,9 +1,10 @@
-import type { CollaboratorGroup, Division } from "./organization"
+import type { CollaboratorGroup, Division, InventoryDivision } from "./organization"
 
 export type Part = {
   id: number
   name: string
   category: string
+  assignedDivision: InventoryDivision | null
   manufacturer: string
   reference: string
   quantity: number

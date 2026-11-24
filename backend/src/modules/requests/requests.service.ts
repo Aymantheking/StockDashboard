@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from "@nestjs/typeorm"
 import { Repository } from "typeorm"
 import { AuthenticatedUser } from "../../common/authenticated-request"
+import { assertCanManageDivision, assertCanViewPart, assertPartForDivision, canViewDivision, canViewPart, userDivision } from "../../common/division-access"
 import {
   Collaborator,
   CollaboratorGroup,
@@ -69,17 +70,18 @@ export class RequestsService {
       return requests
     }
 
-    return requests.filter((request) => this.isInManagedDivision(request, user))
+    return requests.filter((request) => this.isInManagedDivision(request, user) && canViewPart(request.part, user))
   }
 
   async findMyRequests(user: AuthenticatedUser) {
     const collaborator = await this.findOrCreateCollaboratorForUser(user)
 
-    return this.requestsRepository.find({
+    const requests = await this.requestsRepository.find({
       where: { collaboratorId: collaborator.id },
       relations: { collaborator: true, part: true },
       order: { id: "DESC" },
     })
+    return requests.map(request => canViewPart(request.part, user) ? request : { ...request, part: undefined })
   }
 
   async create(input: CreateRequestInput, user: AuthenticatedUser) {
@@ -87,6 +89,11 @@ export class RequestsService {
 
     const collaborator = await this.resolveCollaborator(input, user)
     const part = await this.findPart(input.partId)
+    assertCanViewPart(part, user)
+    if (user.role !== UserRole.Collaborator) {
+      assertCanManageDivision(collaborator.division, user)
+    }
+    assertPartForDivision(part, collaborator.division)
 
     if (input.quantity > part.availableQuantity) {
       throw new BadRequestException("cannot request more than available quantity")
@@ -131,6 +138,8 @@ export class RequestsService {
     }
 
     const part = await this.findPart(request.partId)
+    assertCanViewPart(part, user)
+    assertPartForDivision(part, request.collaborator.division)
 
     if (request.quantity > part.availableQuantity) {
       throw new BadRequestException("cannot approve more than available quantity")
@@ -251,12 +260,15 @@ export class RequestsService {
     user: AuthenticatedUser
   ) {
     const request = await this.findOne(id)
+    assertCanViewPart(request.part, user)
 
     if (user.role === UserRole.Collaborator) {
       const collaborator = await this.findOrCreateCollaboratorForUser(user)
       if (request.collaboratorId !== collaborator.id) {
         throw new ForbiddenException("you can only declare your own returns")
       }
+    } else {
+      this.assertCanManageRequest(request, user)
     }
 
     if (
@@ -405,21 +417,12 @@ export class RequestsService {
   }
 
   private assertCanManageRequest(request: PartRequest, user: AuthenticatedUser) {
-    if (user.role === UserRole.Admin) {
-      return
-    }
-
-    if (!this.isInManagedDivision(request, user)) {
-      throw new ForbiddenException("request is outside your managed division")
-    }
+    assertCanManageDivision(request.collaborator?.division, user)
+    assertCanViewPart(request.part, user)
   }
 
   private isInManagedDivision(request: PartRequest, user: AuthenticatedUser) {
-    const managedDivision = user.managedDivision || user.division
-
-    return Boolean(
-      managedDivision && request.collaborator?.division === managedDivision
-    )
+    return user.role === UserRole.InventoryManager && canViewDivision(request.collaborator?.division, user)
   }
 
   private validateCreateInput(input: CreateRequestInput) {
@@ -532,23 +535,34 @@ export class RequestsService {
   }
 
   private async findOrCreateCollaboratorForUser(user: AuthenticatedUser) {
+    const division = user.role === UserRole.Admin ? Division.Admin : this.requireDivision(user)
     const existingCollaborator = await this.collaboratorsRepository.findOne({
       where: { email: user.email },
     })
 
     if (existingCollaborator) {
+      if (existingCollaborator.division !== division) {
+        existingCollaborator.division = division
+        return this.collaboratorsRepository.save(existingCollaborator)
+      }
       return existingCollaborator
     }
 
     const collaborator = this.collaboratorsRepository.create({
       name: user.name || user.email,
       email: user.email,
-      division: (user.division as Division) || Division.Division1,
+      division,
       group: (user.group as CollaboratorGroup) || CollaboratorGroup.Group1,
       role: user.role,
     })
 
     return this.collaboratorsRepository.save(collaborator)
+  }
+
+  private requireDivision(user: AuthenticatedUser): Division {
+    const division = userDivision(user)
+    if (!division) throw new ForbiddenException("A valid division assignment is required")
+    return division
   }
 
   private async findPart(id: number) {

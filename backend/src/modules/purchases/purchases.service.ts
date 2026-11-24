@@ -5,8 +5,10 @@ import {
   NotFoundException,
 } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
-import { Repository } from "typeorm"
+import { IsNull, Repository } from "typeorm"
 import { AuthenticatedUser } from "../../common/authenticated-request"
+import { assertCanViewPart, assertPartForDivision, canViewDivision, userDivision } from "../../common/division-access"
+import { MissingItemRequest } from "../missing-item-requests/missing-item-request.entity"
 import { Division } from "../collaborators/collaborator.entity"
 import { Part } from "../parts/part.entity"
 import { NotificationType } from "../notifications/notification.entity"
@@ -42,7 +44,9 @@ export class PurchasesService {
     private readonly partsRepository: Repository<Part>,
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
-    private readonly notificationsService: NotificationsService
+    private readonly notificationsService: NotificationsService,
+    @InjectRepository(MissingItemRequest)
+    private readonly missingItemRequestsRepository: Repository<MissingItemRequest>
   ) {}
 
   async findAll(user: AuthenticatedUser) {
@@ -78,6 +82,21 @@ export class PurchasesService {
     if (input.sourcePartId && !sourcePart) {
       throw new NotFoundException("Source inventory part not found")
     }
+    if (sourcePart) assertCanViewPart(sourcePart, user)
+    let requestDivision: Division | undefined
+    if (input.sourceMissingItemRequestId) {
+      const sourceRequest = await this.missingItemRequestsRepository.findOne({
+        where: { id: input.sourceMissingItemRequestId }, relations: { collaborator: true },
+      })
+      if (!sourceRequest) throw new NotFoundException("Source missing item request not found")
+      if (!canViewDivision(sourceRequest.collaborator?.division, user)) {
+        throw new ForbiddenException("Source request is outside your division")
+      }
+      if ((sourceRequest.partId || null) !== (input.sourcePartId || null)) {
+        throw new BadRequestException("Purchase source must match the missing item request")
+      }
+      requestDivision = sourceRequest.collaborator.division
+    }
 
     if (
       sourcePart &&
@@ -92,8 +111,9 @@ export class PurchasesService {
     }
     const division =
       user.role === UserRole.Admin
-        ? input.division || Division.Admin
+        ? input.division || sourcePart?.assignedDivision || requestDivision || Division.Admin
         : this.getManagerDivision(user)
+    if (sourcePart) assertPartForDivision(sourcePart, division)
     const existingPurchase = await this.purchasesRepository
       .createQueryBuilder("purchase")
       .where("LOWER(purchase.itemName) = LOWER(:itemName)", { itemName })
@@ -267,11 +287,17 @@ export class PurchasesService {
     )
     this.validateReceiveRequirements(purchase)
 
-    const existingPart = purchase.reference
-      ? await this.partsRepository.findOne({
-          where: { reference: purchase.reference },
-        })
-      : null
+    const assignedDivision = purchase.division === Division.Admin ? null : purchase.division
+    // A reference can exist in several divisions. Never merge stock across owners.
+    const existingPart = purchase.sourcePartId
+      ? await this.partsRepository.findOne({ where: { id: purchase.sourcePartId } })
+      : purchase.reference
+        ? await this.partsRepository.findOne({
+            where: { reference: purchase.reference, assignedDivision: assignedDivision ?? IsNull() },
+          })
+        : null
+    if (purchase.sourcePartId && !existingPart) throw new NotFoundException("Source inventory part no longer exists")
+    if (existingPart) assertPartForDivision(existingPart, purchase.division)
 
     if (existingPart) {
       existingPart.totalQuantity += purchase.quantity
@@ -283,6 +309,7 @@ export class PurchasesService {
         this.partsRepository.create({
           name: purchase.itemName,
           category: purchase.category,
+          assignedDivision,
           manufacturer: purchase.manufacturer,
           reference: purchase.reference || "",
           totalQuantity: purchase.quantity,
@@ -384,6 +411,9 @@ export class PurchasesService {
   }
 
   private validateInput(input: Partial<PurchaseInput | Purchase>) {
+    if (input.division !== undefined && !Object.values(Division).includes(input.division)) {
+      throw new BadRequestException("division is invalid")
+    }
     if (!input.itemName?.trim()) {
       throw new BadRequestException("itemName is required")
     }
@@ -421,7 +451,7 @@ export class PurchasesService {
   }
 
   private getManagerDivision(user: AuthenticatedUser) {
-    const division = user.managedDivision || user.division
+    const division = userDivision(user)
 
     if (!division || division === Division.Admin) {
       throw new ForbiddenException("manager division is required")

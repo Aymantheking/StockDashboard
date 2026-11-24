@@ -6,6 +6,8 @@ import {
 } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
 import { Repository } from "typeorm"
+import { AuthenticatedUser } from "../../common/authenticated-request"
+import { assertCanManagePart, assertCanViewPart, canViewPart, validateAssignedDivision } from "../../common/division-access"
 import { SettingsService } from "../settings/settings.service"
 import { Part } from "./part.entity"
 
@@ -81,29 +83,41 @@ export class PartsService implements OnModuleInit {
     await this.migrateLegacyRows()
   }
 
-  async findAll() {
+  async findAll(user: AuthenticatedUser) {
     const parts = await this.partsRepository.find({ order: { name: "ASC" } })
-    return this.withCalculatedStatuses(parts)
+    return this.withCalculatedStatuses(parts.filter(part => canViewPart(part, user)))
   }
 
-  async findOne(id: number) {
+  async findOne(id: number, user: AuthenticatedUser) {
     const part = await this.findStoredPart(id)
+    assertCanViewPart(part, user)
     return (await this.withCalculatedStatuses([part]))[0]
   }
 
-  async create(input: PartInput) {
-    const normalizedInput = await this.normalizePartInput(input)
+  async create(input: PartInput, user: AuthenticatedUser) {
+    validateAssignedDivision(input.assignedDivision)
+    assertCanManagePart({ assignedDivision: input.assignedDivision }, user)
+    const normalizedInput = await this.normalizePartInput(this.safeInput(input))
     this.validatePartInput(normalizedInput, null)
 
     const part = this.partsRepository.create(normalizedInput)
     return this.withCalculatedStatus(await this.partsRepository.save(part))
   }
 
-  async update(id: number, input: PartInput) {
+  async update(id: number, input: PartInput, user: AuthenticatedUser) {
     const part = await this.findStoredPart(id)
+    assertCanManagePart(part, user)
+    if (input.assignedDivision !== undefined) {
+      validateAssignedDivision(input.assignedDivision)
+      assertCanManagePart({ assignedDivision: input.assignedDivision }, user)
+      if (input.assignedDivision !== part.assignedDivision &&
+          (part.reservedQuantity > 0 || part.borrowedQuantity > 0)) {
+        throw new BadRequestException("Return active reserved and borrowed stock before reassigning ownership")
+      }
+    }
     const normalizedInput = await this.normalizePartInput({
       ...part,
-      ...input,
+      ...this.safeInput(input),
     })
     this.validatePartInput(normalizedInput, part)
 
@@ -111,8 +125,9 @@ export class PartsService implements OnModuleInit {
     return this.withCalculatedStatus(await this.partsRepository.save(part))
   }
 
-  async remove(id: number) {
+  async remove(id: number, user: AuthenticatedUser) {
     const part = await this.findStoredPart(id)
+    assertCanManagePart(part, user)
     await this.partsRepository.remove(part)
     return { deleted: true }
   }
@@ -155,6 +170,15 @@ export class PartsService implements OnModuleInit {
     if (migratedParts.length > 0) {
       await this.partsRepository.save(migratedParts)
     }
+  }
+
+  private safeInput(input: PartInput): PartInput {
+    const fields: (keyof PartInput)[] = [
+      "name", "category", "assignedDivision", "manufacturer", "reference",
+      "totalQuantity", "availableQuantity", "reservedQuantity", "borrowedQuantity",
+      "damagedQuantity", "quantity", "location", "description", "imageData", "stockAllocationNote",
+    ]
+    return Object.fromEntries(fields.filter(key => input[key] !== undefined).map(key => [key, input[key]]))
   }
 
   private async normalizePartInput(input: PartInput) {

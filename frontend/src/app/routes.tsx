@@ -11,11 +11,16 @@ export const appPages = [
   "Purchase",
   "Analytics",
   "Settings",
+  "Office Map",
+  "Workstation Assignments",
+  "Meeting Room Reservations",
+  "My Workspace",
+  "Workspace Requests",
 ] as const
 
 export type AppPage = (typeof appPages)[number]
 
-export function getVisiblePages(user: AuthUser): string[] {
+function getExistingVisiblePages(user: AuthUser): string[] {
   if (user.role === "Collaborator") {
     return ["Inventory", "My Requests"]
   }
@@ -48,4 +53,10 @@ export function getVisiblePages(user: AuthUser): string[] {
   }
 
   return ["Dashboard", "Inventory", "Reservations", "Analytics"]
+}
+
+export const officePages = ["Office Map", "Workstation Assignments", "Meeting Room Reservations", "My Workspace", "Workspace Requests"]
+
+export function getVisiblePages(user: AuthUser): string[] {
+  return [...getExistingVisiblePages(user), ...officePages.filter(page => page !== "Workstation Assignments" || ["Admin", "Inventory Manager"].includes(user.role))]
 }

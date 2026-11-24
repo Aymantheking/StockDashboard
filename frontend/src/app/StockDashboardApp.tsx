@@ -43,7 +43,8 @@ import { AppLayout } from "./layout/AppLayout"
 import { Header } from "./layout/Header"
 import { Sidebar } from "./layout/Sidebar"
 import { SidebarSection as SidebarNavigation } from "./layout/SidebarSection"
-import { getVisiblePages } from "./routes"
+import { getVisiblePages, officePages } from "./routes"
+import { OfficeManagementPage } from "../features/office/OfficeManagementPage"
 import { configureApiClient } from "../services/api/client"
 import { inventoryApi } from "../services/api/inventoryApi"
 import { collaboratorApi } from "../services/api/collaboratorApi"
@@ -597,13 +598,12 @@ function App() {
   }
 
   const pages = getVisiblePages(currentUser)
-  const canManageParts = currentUser.role === "Admin"
+  const canManageParts = hasRole(currentUser, ["Admin", "Inventory Manager"])
   const canBuyParts = hasRole(currentUser, ["Admin", "Inventory Manager"])
   const canManageCollaborators = hasRole(currentUser, ["Admin"])
   const canCreateReservations = hasRole(currentUser, [
     "Admin",
     "Inventory Manager",
-    "Collaborator",
   ])
   const canManageReservations = hasRole(currentUser, [
     "Admin",
@@ -612,7 +612,8 @@ function App() {
   const canApproveRequests = hasRole(currentUser, ["Admin", "Inventory Manager"])
   const canRequestParts = hasRole(currentUser, ["Collaborator"])
   const canUsePurchases = hasRole(currentUser, ["Admin", "Inventory Manager"])
-  const activeVisiblePage = pages.includes(activePage) ? activePage : pages[0]
+  const activeVisiblePage =
+    activePage === "Dashboard" || pages.includes(activePage) ? activePage : pages[0]
   const notificationCount = notificationSummary.totalUnread
 
   function handleNotificationNavigate(item: NotificationItemSummary) {
@@ -657,6 +658,7 @@ function App() {
           notificationCount={notificationCount}
           onToggleNotifications={toggleNotifications}
           onLogout={handleLogout}
+          onNavigateHome={() => setActivePage("Dashboard")}
           notifications={
             isNotificationOpen ? (
               <NotificationDropdown
@@ -687,6 +689,9 @@ function App() {
         </Sidebar>
       }
     >
+          {officePages.includes(activeVisiblePage) && (
+            <OfficeManagementPage key={currentUser.id} page={activeVisiblePage} currentUser={currentUser} apiFetch={apiFetch} onNavigate={setActivePage} />
+          )}
           {activeVisiblePage === "Dashboard" && (
             <Dashboard
               parts={parts}
@@ -713,6 +718,7 @@ function App() {
               reloadPurchases={loadPurchases}
               setPartsError={setPartsError}
               canManageParts={canManageParts}
+              currentUser={currentUser}
               canBuyParts={canBuyParts}
               canRequestParts={canRequestParts}
               reloadRequests={loadRequests}
@@ -741,6 +747,8 @@ function App() {
           )}
           {activeVisiblePage === "Collaborators" && (
             <Collaborators
+              onNavigate={setActivePage}
+              apiFetch={apiFetch}
               collaborators={collaborators}
               isLoadingCollaborators={isLoadingCollaborators}
               collaboratorsError={collaboratorsError}

@@ -1,4 +1,5 @@
-import { Controller, Get, UseGuards } from "@nestjs/common"
+import { Controller, Get, Req, UseGuards } from "@nestjs/common"
+import { AuthenticatedRequest } from "../../common/authenticated-request"
 import { Roles } from "../../common/roles.decorator"
 import { RolesGuard } from "../../common/roles.guard"
 import { JwtAuthGuard } from "../auth/jwt-auth.guard"
@@ -16,7 +17,7 @@ export class AnalyticsController {
     UserRole.Viewer
   )
   @Get("summary")
-  getSummary() {
-    return this.analyticsService.getSummary()
+  getSummary(@Req() request: AuthenticatedRequest) {
+    return this.analyticsService.getSummary(request.user)
   }
 }

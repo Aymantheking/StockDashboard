@@ -9,7 +9,6 @@ import { InjectRepository } from "@nestjs/typeorm"
 import { Repository } from "typeorm"
 import { AuthenticatedUser } from "../../common/authenticated-request"
 import { canViewDivision } from "../../common/division-access"
-import { UserRole } from "../users/user.entity"
 import {
   Collaborator,
   CollaboratorGroup,

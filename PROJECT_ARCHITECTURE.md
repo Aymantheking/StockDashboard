@@ -1,4 +1,4 @@
-# StockDashboard Project Architecture
+# Scalian Inventory and Office Management Architecture
 
 ## 1. Project Overview
 
@@ -32,7 +32,7 @@ requests, purchases, notifications, analytics, and report generation.
 - Lucide React icons
 - Recharts for charts
 - jsPDF and jspdf-autotable for PDF reports
-- SheetJS (`xlsx` and `xlsx-js-style`) for XLSX exports
+- `xlsx-js-style` for formatted XLSX exports
 
 ### Backend
 
@@ -42,7 +42,7 @@ requests, purchases, notifications, analytics, and report generation.
 - PostgreSQL
 - JWT authentication with an eight-hour token lifetime
 - bcryptjs password hashing
-- Class Validator and Class Transformer
+- Explicit service/DTO validation; class-validator/class-transformer are not installed
 
 ## 3. High-Level Architecture
 
@@ -99,6 +99,7 @@ frontend/src/
     analytics/
     settings/
     notifications/
+    office/
 ```
 
 ### `app/`
@@ -112,8 +113,9 @@ behavior.
 
 ### `shared/`
 
-- `api/`: API base URL, endpoint constants, and the authenticated client
-  factory. `VITE_API_BASE_URL` can override the local backend URL.
+- `api/`: endpoint constants and the shared `ApiFetch` type. `VITE_API_URL`
+  overrides the browser API base. Active Axios services live in `services/api/`;
+  other workflows use the root authenticated Fetch wrapper.
 - `components/`: reusable controls including modal shells, confirmations,
   pagination, icon buttons, table text truncation, selection cells, bulk action
   bars, priority badges, status badges, filters, and report download choices.
@@ -125,9 +127,9 @@ behavior.
 ### `features/`
 
 - `auth`: login/signup UI, auth endpoint helper, and authenticated-user types.
-- `dashboard`: statistic cards and quick analytics presentation components.
+- `dashboard`: statistic cards and dashboard analytics presentation.
 - `inventory`: part listing, stock controls, purchase-from-inventory actions,
-  and inventory API boundary.
+  and active services under `services/api/`.
 - `requests`: part requests, missing-item requests, approval/rejection,
   details, and return reports.
 - `reservations`: reservation creation, borrowing, return declaration, and
@@ -136,10 +138,12 @@ behavior.
   reports, and purchase API boundary.
 - `collaborators`: collaborator administration, ratings, and rating history.
 - `suppliers`: supplier CRUD and supplier selection for purchases.
-- `analytics`: analytics API boundary, charts, tables, and downloadable report.
+- `analytics`: charts, tables and downloadable PDF report.
 - `settings`: low-stock threshold, manager assignments, and user verification.
-- `notifications`: notification types, dropdown UI, and notification API
-  boundary.
+- `notifications`: notification types and dropdown UI; root orchestration
+  loads the notification API.
+- `office`: interactive map, assignments, full on-site/hybrid schedules,
+  workspace requests, meeting-room reservations and employee profile integration.
 
 Important reusable components include:
 
@@ -330,8 +334,9 @@ read state, actionable state, and timestamps.
 
 ### NotificationSeen
 
-Stores `userId`, a unique `notificationKey`, and `createdAt`. It prevents
-generated summary notifications and reminders from repeatedly appearing.
+Stores `userId`, a unique `notificationKey`, and `createdAt`. This legacy entity
+remains registered; current notification code does not query its repository.
+Pending purchase reminders use `lastReminderAt` on purchases.
 
 ### RatingHistory
 
@@ -353,8 +358,9 @@ Stores collaborator, previous rating, new rating, reason, actor, and timestamp.
   settings, deletion, analytics, and reports.
 - **Inventory Manager**: inventory visibility, purchase-request creation,
   collaborator and supplier visibility, request handling for managed work,
-  reservations and returns. Managers cannot directly edit/delete stock identity
-  or approve/order purchases.
+  reservations and returns. Managers can manage inventory owned by their managed
+  division under the service policy, but cannot modify shared/other-division
+  inventory or approve/order purchases.
 - **Collaborator**: inventory visibility, part and missing-item requests, own
   request history, and return declarations.
 - **Viewer**: read-only access to explicitly exposed pages.
@@ -441,7 +447,8 @@ Workflow services generate actionable notifications for the responsible
 managers/admins and informational notifications for collaborators/requesters.
 Notifications include navigation targets so the frontend can open and highlight
 the related row. Users can mark one/all as read and delete one/all read items.
-`NotificationSeen` suppresses duplicate generated reminders.
+`NotificationSeen` remains registered legacy ORM metadata; the active reminder
+flow uses purchase `lastReminderAt`, not that repository.
 
 ## 9. Analytics and Reporting
 
@@ -464,7 +471,8 @@ Purchase-table exports respect active filters.
 
 ## 10. Security
 
-- Passwords are hashed with bcryptjs and never stored as plaintext.
+- Stored user password hashes use bcryptjs. Fixed bootstrap/test passwords
+  remain in startup source and require separate security remediation.
 - Login issues signed JWT access tokens.
 - Protected controllers use JWT and role guards.
 - Services enforce ownership, role, status-transition, and stock rules.
@@ -489,7 +497,12 @@ Implemented:
 - Persistent notifications and reminders
 - Operational and financial analytics
 - PDF and XLSX reporting
-- Low-stock and manager-assignment settings
+- Low-stock, rating rules, categories/locations and user role/division settings
+- Office Map (80 workstations, seven offices, three meeting rooms)
+- Full on-site and alternating-week hybrid workspace assignments/history
+- Workspace requests with explicit responsible-Manager/Admin approval
+- Meeting-room requests, half-hour calendars, maintenance blocks and audit
+- Employee Workspace & Equipment integration
 - Fixed/collapsible navigation and bulk table actions
 
 The frontend now has a small application entry, extracted layout, shared API and
@@ -504,11 +517,45 @@ implementations can continue moving feature-by-feature.
    orchestrator and add component-level tests.
 2. Add backend unit/integration tests for stock and workflow invariants.
 3. Add frontend workflow tests for role-specific actions.
-4. Dockerize the React frontend, NestJS backend, and PostgreSQL database.
-5. Move API URL, database credentials, JWT secret, and runtime options to
-   environment-specific configuration.
+4. Validate the existing multi-stage Dockerfiles and Compose deployment against
+   the supported runtime; Dockerization is already present.
+5. Review existing environment configuration, remove insecure deployment
+   defaults in a separately approved phase and establish secure secret handling.
 6. Build optimized production assets and configure reverse proxy/TLS.
 7. Add CI/CD for linting, builds, tests, migrations, and image publishing.
 8. Add database backup, monitoring, audit logging, and retention policies.
 9. Prepare company Software Center packaging and managed desktop deployment
    after the web production process is stable.
+
+
+## 13. Office Management and operational reference
+
+Office inventory consists of 80 workstations, seven private offices and three
+meeting rooms. Full on-site and alternating-week hybrid schedules use existing
+backend recurrence/conflict checks. Workspace requests use explicit employee
+reporting links: Collaborator requests route to the responsible Manager, Manager
+requests to Admin, with fallback routing and self-approval checks enforced by the
+backend. Private-office direct assignment is Admin-only. Employee profiles retain
+workspace history, attendance and borrowed equipment relationships.
+
+Meeting requests use 30-minute intervals within 06:00-20:00 Africa/Casablanca and
+any narrower room hours. Pending proposals do not reserve a room. Approved
+conflicts, maintenance, permissions, capacity and Casablanca offset handling are
+validated server-side. Assignment writes and meeting writes retain their existing
+advisory-lock/transaction boundaries. Legacy stock transaction/schema findings
+are not resolved by Phase 1 cleanup.
+
+The [root README](README.md) documents installation, development, build/test and
+Docker commands plus environment variables. Frontend build includes TypeScript
+checks; backend test builds first and uses isolated databases. Backend has no
+lint script. Existing frontend lint debt remains visible. The optional browser
+harness normally writes tracked QA evidence and must use an isolated output
+location when those artifacts must be preserved.
+
+Startup can run migrations/schema synchronization, seed default/test accounts
+and perform compatibility initialization. Do not infer production hardening from
+working Docker builds. SEC-001..003 and DB-001..005 in the
+[repository audit](docs/audit/REPOSITORY_AUDIT.md) remain deferred; migrations,
+credentials, records, permissions and transaction rules were not changed by
+Phase 1. LDAP/SSO, automatic directory synchronization and Software Center
+packaging remain proposals in the historical integration plan.

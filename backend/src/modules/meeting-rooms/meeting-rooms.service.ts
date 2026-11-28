@@ -7,7 +7,7 @@ import { Notification, NotificationType } from '../notifications/notification.en
 import { meetingRooms } from '../office/office-layout'
 import { MeetingRoom, MeetingRoomReservation, MeetingRoomBlockedInterval, MeetingReservationAudit } from './meeting-room.entity'
 import { blockDto, commentDto, modificationDto, reservationDto, roomDto } from './meeting.dto'
-import { clock, intersects, localParts, meetingToday, minutes, period, validDate, assertBookingWindow, MEETING_WINDOW_START, MEETING_WINDOW_END } from './meeting-time'
+import { clock, intersects, meetingToday, minutes, period, validDate, assertBookingWindow, MEETING_WINDOW_START, MEETING_WINDOW_END } from './meeting-time'
 
 @Injectable()
 export class MeetingRoomsService {

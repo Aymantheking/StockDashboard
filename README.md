@@ -1,6 +1,125 @@
-# StockDashboard
-React Frontend
-NestJS Backend
-PostgreSQL Database
-Nginx / Internal Server
-Company Software Center shortcut
+# Scalian Inventory and Office Management System
+
+StockDashboard combines a React/TypeScript frontend, a NestJS/TypeORM API and
+PostgreSQL. Docker Compose supplies PostgreSQL, the API and an Nginx-served SPA
+with an API proxy.
+
+## Features
+
+- Inventory CRUD, images/descriptions, stock quantities, categories and locations.
+- Shared and division-owned inventory with backend-enforced access restrictions.
+- Collaborators, divisions/groups, ratings and employee equipment profiles.
+- Requests, reservations, borrowing, returns and damage reporting.
+- Missing-item requests, procurement, suppliers and stock receiving.
+- Notifications, operational/financial analytics and workflow-specific reports.
+  Purchase/return reports provide PDF/XLSX; analytics provides PDF. No separate
+  inventory or analytics XLSX action is implemented.
+- Office Map: 80 workstations, seven private offices and three meeting rooms.
+- Workspace assignments, full on-site and alternating-week hybrid schedules,
+  change requests and assignment history.
+- Meeting-room requests/approvals, maintenance blocks and audit history.
+  Half-hour bookings stay within 06:00-20:00 Africa/Casablanca and any narrower
+  configured room hours.
+
+Roles are Admin, Inventory Manager, Collaborator and Viewer. Inventory uses
+division ownership; Office also uses explicit employee reporting relationships.
+Frontend visibility does not replace backend authorization.
+
+## Local development
+
+Use Node/npm and a disposable local PostgreSQL database. Local validation uses
+Node 24; Dockerfiles currently use Node 22. They have not been standardized.
+
+```powershell
+npm.cmd ci --prefix backend
+npm.cmd ci --prefix frontend
+Copy-Item backend/.env.example backend/.env
+Copy-Item frontend/.env.example frontend/.env
+```
+
+Configure the copied environment files before starting services. In separate
+terminals:
+
+```powershell
+npm.cmd run start:dev --prefix backend
+npm.cmd run dev --prefix frontend
+```
+
+The frontend normally runs at `http://localhost:5173`; Vite prints its actual
+URL. The API uses the configured backend port and `/api` prefix. LDAP/SSO,
+automatic collaborator synchronization and Software Center integration remain
+proposed integrations, not completed features.
+
+## Environment configuration
+
+| Variable | Purpose |
+|---|---|
+| `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_DATABASE` | PostgreSQL connection; use disposable data for local development/tests. |
+| `BACKEND_PORT` | API listening port. |
+| `CORS_ORIGIN` | Comma-separated permitted browser origins. |
+| `JWT_SECRET` | Independently supplied signing secret; never deploy a template placeholder. |
+| `DB_SYNCHRONIZE` | Existing schema-sync switch; synchronization also runs outside production. |
+| `VITE_API_URL` | Browser API base URL including `/api`, supplied when Vite builds the frontend. |
+
+Root `.env.example` describes Compose inputs. Backend/frontend templates configure
+their locally started processes. Never commit real environment files or secrets.
+`VITE_API_URL` must be reachable by the user's browser; same-origin `/api` can use
+the supplied Nginx proxy. Example values are not production configuration.
+
+Startup currently runs migrations, may synchronize schemas, seeds default/test
+accounts and performs compatibility initialization. Do not point development at
+valuable data. The audit's privileged seed-account, JWT fallback, workspace
+schema-drift and stock-transaction findings remain unresolved; remediation needs
+separate approval. This cleanup does not production-harden the application.
+Preserve existing migrations and data.
+
+## Validation and builds
+
+```powershell
+npm.cmd test --prefix backend
+npm.cmd test --prefix frontend
+npm.cmd run build --prefix backend
+npm.cmd run build --prefix frontend
+npm.cmd run lint --prefix frontend
+```
+
+Backend tests build first and create uniquely named disposable PostgreSQL
+databases; the configured role needs CREATEDB permission. Destructive fixtures
+do not run against the application database. Frontend tests use Node's test
+runner and Vite server rendering; its build includes TypeScript checks. Backend
+has no lint script.
+
+Phase 1 retains 72 backend and 17 frontend tests after retiring three tests for
+removed assignment-list filters. Existing frontend lint debt is 32 errors and
+seven warnings; rules are not suppressed. A frontend chunk-size warning remains.
+
+Optional `tools/office-ui-check.cjs` requires local Chrome and PostgreSQL CREATEDB
+access. It normally overwrites tracked `artifacts/office-ui` screenshots; use an
+isolated validation copy with redirected output when evidence must be preserved.
+
+## Docker Compose
+
+Review environment configuration, backups and the deferred security/database
+findings before deployment. Build images without replacing running containers:
+
+```powershell
+docker compose build
+```
+
+Services are `postgres`, `backend` and `frontend`. PostgreSQL uses the named
+`postgres_data` volume. Nginx serves the SPA and proxies `/api/` to the backend.
+Compose startup can initialize/change the database and currently enables schema
+synchronization by default. Do not delete volumes or execute application-database
+migrations as cleanup. TLS and ingress controls require deployment configuration.
+
+## Documentation
+
+- [Architecture](PROJECT_ARCHITECTURE.md)
+- [Frontend development](frontend/README.md)
+- [Division access policy](backend/DIVISION_ACCESS.md)
+- [Office design](docs/office/SCALIAN_OFFICE_DESIGN.md)
+- [Repository audit](docs/audit/REPOSITORY_AUDIT.md)
+- [Phase 1 cleanup report](docs/audit/PHASE_1_CLEANUP_REPORT.md)
+
+Historical branding and integration plans remain references; their presence
+does not mean every proposed integration is implemented.

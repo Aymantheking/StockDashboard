@@ -1,0 +1,43 @@
+# Local secrets and overrides; retain environment templates.
+.env
+.env.*
+!.env.example
+!.env.*.example
+!*.env.example
+
+# Dependencies, builds, caches and coverage.
+node_modules/
+dist/
+build/
+coverage/
+.nyc_output/
+.cache/
+.vite/
+*.tsbuildinfo
+
+# Local logs and temporary files.
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.tmp/
+tmp/
+
+# Local editor/OS files; preserve shared editor configuration.
+.idea/
+.vscode/*.local.json
+*.suo
+*.user
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Transient QA output; preserve tracked acceptance evidence.
+artifacts/office-ui/runtime.json
+artifacts/office-ui/failed.png
+artifacts/office-ui/tmp/

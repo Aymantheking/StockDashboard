@@ -3,7 +3,7 @@ import { InjectRepository } from "@nestjs/typeorm"
 import { In, Repository } from "typeorm"
 import { AuthenticatedUser } from "../../common/authenticated-request"
 import { canViewDivision, canViewPart } from "../../common/division-access"
-import { Collaborator, Division } from "../collaborators/collaborator.entity"
+import { Division } from "../collaborators/collaborator.entity"
 import { MissingItemRequest } from "../missing-item-requests/missing-item-request.entity"
 import { Purchase, PurchaseStatus } from "../purchases/purchase.entity"
 import { PartRequest, RequestStatus } from "../requests/part-request.entity"
@@ -13,7 +13,6 @@ import {
   UserRole,
 } from "../users/user.entity"
 import { Notification, NotificationType } from "./notification.entity"
-import { NotificationSeen } from "./notification-seen.entity"
 
 export type CreateNotificationInput = {
   title: string
@@ -30,8 +29,6 @@ export class NotificationsService {
   constructor(
     @InjectRepository(Notification)
     private readonly notificationsRepository: Repository<Notification>,
-    @InjectRepository(NotificationSeen)
-    private readonly notificationSeenRepository: Repository<NotificationSeen>,
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
     @InjectRepository(PartRequest)
@@ -39,9 +36,7 @@ export class NotificationsService {
     @InjectRepository(MissingItemRequest)
     private readonly missingItemRequestsRepository: Repository<MissingItemRequest>,
     @InjectRepository(Purchase)
-    private readonly purchasesRepository: Repository<Purchase>,
-    @InjectRepository(Collaborator)
-    private readonly collaboratorsRepository: Repository<Collaborator>
+    private readonly purchasesRepository: Repository<Purchase>
   ) {}
 
   async findAll(user: AuthenticatedUser) {

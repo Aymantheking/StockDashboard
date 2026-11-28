@@ -1,4 +1,4 @@
-﻿// All schema changes and fixtures in this suite are confined to a disposable DB.
+// All schema changes and fixtures in this suite are confined to a disposable DB.
 const { test }=require('node:test')
 const assert=require('node:assert/strict')
 const { randomBytes }=require('node:crypto')
@@ -188,6 +188,36 @@ test('Phase 3 authenticated PostgreSQL scenarios, permissions, privacy and concu
    await m.update(MeetingRoomReservation,past.id,{startAt:new Date(Date.now()-3600000),endAt:new Date(Date.now()+3600000)})
    await decide(a,past.id,'cancel','',403)
    assert((await m.findBy(MeetingReservationAudit,{reservationId:first.id})).some(a=>a.action==='CANCELLED'&&a.reason==='Room change required'))
+  })
+  await t.test('all rooms expose exactly 28 slots and narrower opening hours remain authoritative',async()=>{
+   for(const id of ['MR1','S.R2','S.R3']){
+    const calendar=await api(admin,'GET',`/office/meeting-rooms/${id}/availability?date=${tomorrow}`)
+    assert.equal(calendar.slots.length,28)
+    assert.equal(calendar.slots[0].startTime,'06:00');assert.equal(calendar.slots[0].endTime,'06:30')
+    assert.equal(calendar.slots.at(-1).startTime,'19:30');assert.equal(calendar.slots.at(-1).endTime,'20:00')
+    assert.equal(calendar.slots[0].status,'BLOCKED')
+   }
+   const {MeetingRoom}=require('../dist/modules/meeting-rooms/meeting-room.entity')
+   // Simulate a previously configured wider window without changing real data.
+   await m.update(MeetingRoom,'S.R3',{opensAt:'04:00',closesAt:'22:00'})
+   await create(a,draft('S.R3','05:30','06:30'),400)
+   await create(a,draft('S.R3','19:30','20:30'),400)
+   const room=(await api(admin,'GET','/office/meeting-rooms')).find(r=>r.id==='S.R3')
+   await api(admin,'PATCH','/office/meeting-rooms/S.R3',{name:room.name,capacity:4,active:true,opensAt:'06:00',closesAt:'20:00',description:'',features:[],version:room.version})
+   for(const [start,end] of [['06:00','06:30'],['19:30','20:00']]){
+    const r=await create(a,draft('S.R3',start,end))
+    await decide(manager,r.id,'approve')
+   }
+  })
+  await t.test('historical out-of-window reservations remain readable, while old pending proposals cannot bypass approval checks',async()=>{
+   const yesterday=shift(meetingToday(),-1)
+   const legacy=await m.save(MeetingRoomReservation,m.create(MeetingRoomReservation,{roomId:'S.R3',employeeId:a.employeeId,requesterUserId:a.id,approverId:manager.id,title:'Historical early meeting',description:'Retained history',participants:2,date:yesterday,startTime:'05:00',endTime:'05:30',startAt:localInstant(yesterday,'05:00'),endAt:localInstant(yesterday,'05:30'),status:'APPROVED'}))
+   const row=await api(admin,'GET',`/office/meeting-room-requests/${legacy.id}`)
+   assert.equal(row.startTime,'05:00');assert.equal(row.status,'APPROVED')
+   const pending=await m.save(MeetingRoomReservation,m.create(MeetingRoomReservation,{...legacy,id:undefined,date:tomorrow,startAt:localInstant(tomorrow,'05:00'),endAt:localInstant(tomorrow,'05:30'),status:'PENDING'}))
+   await decide(manager,pending.id,'approve','',400)
+   assert.equal((await m.findOneBy(MeetingRoomReservation,{id:pending.id})).status,'PENDING')
+   assert.equal((await m.findOneBy(MeetingRoomReservation,{id:legacy.id})).title,'Historical early meeting')
   })
   await t.test('room blocking is persistent; employee integration and office analytics are scoped',async()=>{
    const rooms=await api(admin,'GET','/office/meeting-rooms'),room=rooms.find(r=>r.id==='S.R2')

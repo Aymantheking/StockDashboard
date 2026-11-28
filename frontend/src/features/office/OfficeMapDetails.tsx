@@ -1,3 +1,6 @@
+import { ConfirmModal } from '../../shared/components/ConfirmModal'
+import type { Assignment } from './workspaceView'
+import { visibleMeetingSlots, roomTimeOptions } from './meetingView'
 import { useEffect, useState } from 'react'
 import { MapPin, X, Settings2 } from 'lucide-react'
 import type { AuthUser } from '../auth/authTypes'
@@ -9,13 +12,14 @@ import { statusLabels, workspaceMapStatus, workspaceActions, meetingMapStatus } 
 import { announceOfficeChange, officeCall, useOfficeFetch, useOfficeRevision } from './officeApi'
 import { shiftDate } from './workspaceView'
 
-export function OfficeMapDetails({workspace,room,availability,meeting,selectedDate,selectedTime,week,currentUser,apiFetch,onNavigate,onClear,onConfigured,managedEmployees}:{
+export function OfficeMapDetails({workspace,room,availability,meeting,selectedDate,selectedTime,week,currentUser,apiFetch,onNavigate,onClear,onConfigured,onEditAssignment,managedEmployees}:{
   workspace?:Workspace;room?:MeetingRoom;availability:Availability|null;meeting?:MeetingAvailability
   selectedDate:string;selectedTime:string;week:boolean;currentUser:AuthUser;apiFetch:ApiFetch
-  onNavigate:(page:string)=>void;onClear:()=>void;onConfigured:()=>void;managedEmployees:number[]
+  onNavigate:(page:string)=>void;onClear:()=>void;onConfigured:()=>void;onEditAssignment?:(assignment:Assignment)=>void;managedEmployees:number[]
 }){
   const api=useOfficeFetch(apiFetch),revision=useOfficeRevision()
   const [upcoming,setUpcoming]=useState<Availability|null>(null),[enabled,setEnabled]=useState(true),[assignable,setAssignable]=useState(false)
+  const [cancelling,setCancelling]=useState<Assignment|null>(null)
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
   useEffect(()=>{setError('');setNotice('')},[workspace?.id])
   useEffect(()=>{if(workspace){setEnabled(workspace.enabled);setAssignable(workspace.assignable)}},[workspace?.id,workspace?.enabled,workspace?.assignable])
@@ -49,7 +53,7 @@ export function OfficeMapDetails({workspace,room,availability,meeting,selectedDa
       {week&&occupancy&&<p className="period-note">{occupancy.occupiedDates?`Occupied on ${occupancy.occupiedDates.length} of ${occupancy.periodDays} days in the selected period.`:occupancy.occupied?"Occupied during the selected period.":"Available during the selected period."}</p>}
       {occupancy?.occupied&&!occupancy.occupants.length&&<p>Occupied. Employee details are private.</p>}
       {occupancy?.occupants.map(a=><article className="space-assignment" key={a.id}><strong>{a.employeeName}</strong><span>{a.mode==='HYBRID'?'Hybrid · alternating weeks':'Full présentiel'}</span><small>{a.startDate} – {a.endDate || 'Indefinite'}</small>
-        {(currentUser.role==='Admin'||(workspace.kind==='workstation'&&managedEmployees.includes(a.employeeId)))&&<div className="office-actions"><button onClick={()=>onNavigate('Workstation Assignments')}>Modify assignment</button><button disabled={busy} onClick={()=>void mutate(`assignments/${a.id}/cancel`,{},'Assignment cancelled.')}>Cancel assignment</button></div>}
+        {(currentUser.role==='Admin'||(workspace.kind==='workstation'&&managedEmployees.includes(a.employeeId)))&&<div className="office-actions"><button onClick={()=>onEditAssignment?onEditAssignment(a):onNavigate('Workstation Assignments')}>Modify assignment</button><button disabled={busy} onClick={()=>setCancelling(a)}>Cancel assignment</button></div>}
       </article>)}
       <h3>Upcoming availability</h3>{upcoming?<div className="availability-strip">{days.map(d=>{const dates=upcoming[workspace.id]?.occupiedDates,occupied=dates?.includes(d);return <span key={d} className={!dates?'blocked':occupied?'occupied':workspace.enabled&&workspace.assignable?'available':'blocked'} title={`${d}: ${!dates?'Details unavailable':occupied?'Occupied':workspace.enabled&&workspace.assignable?'Available':'Unavailable'}`}><small>{new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',weekday:'short'}).format(new Date(d))}</small><strong>{Number(d.slice(-2))}</strong></span>})}</div>:<p role="status">Loading next seven days…</p>}
       <div className="office-actions space-primary-actions">{actions?.assign&&<button className="office-primary" disabled={!availability} onClick={()=>onNavigate('Workstation Assignments')}>Assign workspace</button>}{actions?.request&&<button disabled={!availability} onClick={()=>onNavigate('My Workspace')}>Request change</button>}<button onClick={()=>onNavigate('My Workspace')}>My workspace</button></div>
@@ -61,13 +65,14 @@ export function OfficeMapDetails({workspace,room,availability,meeting,selectedDa
     </>}
     {room&&<>
       {!meeting?<p role="status">Loading hourly availability…</p>:<>
-        <dl className="office-properties"><dt>Opening hours</dt><dd>{meeting.room.opensAt}–{meeting.room.closesAt}</dd>{!!meeting.room.features.length&&<><dt>Features</dt><dd>{meeting.room.features.join(' · ')}</dd></>}</dl>
-        <h3>Hourly availability</h3><div className="room-hourly-preview">{meeting.slots.filter(s=>s.startTime>=meeting.room.opensAt&&s.endTime<=meeting.room.closesAt).map(s=><span key={s.startTime} className={`${s.status.toLowerCase()} ${s.startTime===selectedTime?'current':''}`} title={`${s.startTime}–${s.endTime}: ${s.status.toLowerCase()}`}><time>{s.startTime}</time></span>)}</div>
+        <dl className="office-properties"><dt>Opening hours</dt><dd>{roomTimeOptions(meeting.room).opensAt}–{roomTimeOptions(meeting.room).closesAt}</dd>{!!meeting.room.features.length&&<><dt>Features</dt><dd>{meeting.room.features.join(' · ')}</dd></>}</dl>
+        <h3>Hourly availability</h3><div className="room-hourly-preview">{visibleMeetingSlots(meeting.slots).map(s=><span key={s.startTime} className={`${s.status.toLowerCase()} ${s.startTime===selectedTime?'current':''}`} title={`${s.startTime}–${s.endTime}: ${s.status.toLowerCase()}`}><time>{s.startTime}</time></span>)}</div>
         <h3>Next approved reservations</h3>{meeting.approved.filter(r=>r.endTime!>selectedTime).slice(0,3).map((r,i)=><p className="room-next-meeting" key={r.id || i}><strong>{r.title || 'Occupied · details private'}</strong><span>{r.startTime}–{r.endTime}{r.requesterName?` · ${r.requesterName}`:''}</span></p>)}
         {!meeting.approved.some(r=>r.endTime!>selectedTime)&&<p>No further approved meetings on this date.</p>}
         <button className="office-primary" onClick={()=>onNavigate('Meeting Room Reservations')}>{currentUser.role==='Viewer'?'Open hourly calendar':'Request a meeting room'}</button>
         <p className="office-small-note">Meeting rooms use hourly approval requests. Pending proposals do not reserve a room.</p>
       </>}
     </>}
+    {cancelling&&<ConfirmModal title="Cancel workspace assignment?" message={`${cancelling.workspaceId} will no longer be occupied by this assignment. History is retained.`} confirmLabel="Cancel assignment" onClose={()=>setCancelling(null)} onConfirm={()=>{const id=cancelling.id;setCancelling(null);void mutate(`assignments/${id}/cancel`,{},'Assignment cancelled.')}}/>}
   </section>
 }

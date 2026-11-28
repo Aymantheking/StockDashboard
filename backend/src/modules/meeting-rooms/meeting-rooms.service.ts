@@ -1,4 +1,4 @@
-﻿import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { DataSource, EntityManager, In } from 'typeorm'
 import { AuthenticatedUser } from '../../common/authenticated-request'
 import { Collaborator } from '../collaborators/collaborator.entity'
@@ -7,7 +7,7 @@ import { Notification, NotificationType } from '../notifications/notification.en
 import { meetingRooms } from '../office/office-layout'
 import { MeetingRoom, MeetingRoomReservation, MeetingRoomBlockedInterval, MeetingReservationAudit } from './meeting-room.entity'
 import { blockDto, commentDto, modificationDto, reservationDto, roomDto } from './meeting.dto'
-import { clock, intersects, localParts, meetingToday, minutes, period, validDate } from './meeting-time'
+import { clock, intersects, localParts, meetingToday, minutes, period, validDate, assertBookingWindow, MEETING_WINDOW_START, MEETING_WINDOW_END } from './meeting-time'
 
 @Injectable()
 export class MeetingRoomsService {
@@ -65,6 +65,7 @@ export class MeetingRoomsService {
     return rooms.map(r => ({...r, position:meetingRooms.find(def => def.id === r.id)}))
   }
   private validForRoom(room: MeetingRoom, input: {startAt:Date; endAt:Date; startTime:string; endTime:string; participants:number}) {
+    assertBookingWindow(input.startTime,input.endTime)
     if (!room.active) throw new ConflictException('Meeting room is blocked')
     if (input.startAt <= new Date()) throw new BadRequestException('Reservations must start in the future')
     if (minutes(input.startTime) < minutes(room.opensAt) || minutes(input.endTime,true) > minutes(room.closesAt,true)) throw new BadRequestException('Reservation falls outside room opening hours')
@@ -246,12 +247,13 @@ export class MeetingRoomsService {
       if(await this.visible(m,r,u)) (r.status==='PENDING'?pending:meetings).push(await this.enriched(m,r,u))
       else if(r.status==='APPROVED') meetings.push({status:'APPROVED',startAt:r.startAt,endAt:r.endAt,startTime:r.startTime,endTime:r.endTime})
     }
-    const slots=Array.from({length:48},(_,i)=>{
-      const startTime=clock(i*30),endTime=clock((i+1)*30)
+    const slots=Array.from({length:(MEETING_WINDOW_END-MEETING_WINDOW_START)/30},(_,i)=>{
+      const start=MEETING_WINDOW_START+i*30
+      const startTime=clock(start),endTime=clock(start+30)
       try {
         const interval=period({date,startTime,endTime})
         const occupied=approved.some(r=>intersects(r,interval))
-        const blocked=!room.active || i*30<minutes(room.opensAt) || (i+1)*30>minutes(room.closesAt,true) || blocks.some(b=>intersects(b,interval)) || interval.startAt<=new Date()
+        const blocked=!room.active || start<minutes(room.opensAt) || start+30>minutes(room.closesAt,true) || blocks.some(b=>intersects(b,interval)) || interval.startAt<=new Date()
         return {startTime,endTime,status:occupied?'APPROVED':blocked?'BLOCKED':'AVAILABLE',pending:rows.some(r=>r.status==='PENDING' && intersects(r,interval) && pending.some((p:any)=>p.id===r.id))}
       } catch { return {startTime,endTime,status:'BLOCKED',pending:false} }
     })
@@ -266,7 +268,7 @@ export class MeetingRoomsService {
       approved:rows.filter(r=>r.roomId===room.id && r.status==='APPROVED').length,
       pending:rows.filter(r=>r.roomId===room.id && r.status==='PENDING').length,
       bookedMinutes:rows.filter(r=>r.roomId===room.id && r.status==='APPROVED').reduce((sum,r)=>sum+(r.endAt.getTime()-r.startAt.getTime())/60000,0),
-      openingMinutes:room.active?minutes(room.closesAt,true)-minutes(room.opensAt):0}))}
+      openingMinutes:room.active?Math.max(0,Math.min(MEETING_WINDOW_END,minutes(room.closesAt,true))-Math.max(MEETING_WINDOW_START,minutes(room.opensAt))):0}))}
   }
   async history(roomId:string,u:AuthenticatedUser) {
     this.admin(u);await this.room(this.db.manager,roomId)

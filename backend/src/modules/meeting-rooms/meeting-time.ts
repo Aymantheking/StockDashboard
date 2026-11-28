@@ -1,6 +1,18 @@
 ﻿import { BadRequestException } from "@nestjs/common"
 
 export const MEETING_TIME_ZONE = "Africa/Casablanca"
+export const MEETING_WINDOW_START = 6 * 60
+export const MEETING_WINDOW_END = 20 * 60
+export function assertBookingWindow(startTime: string, endTime: string) {
+  if (minutes(startTime) < MEETING_WINDOW_START || minutes(endTime, true) > MEETING_WINDOW_END) {
+    throw new BadRequestException("Meeting reservations must stay within 06:00–20:00")
+  }
+}
+export function bookingPeriod(input: Record<string, unknown>): MeetingPeriod {
+  const value = period(input)
+  assertBookingWindow(value.startTime, value.endTime)
+  return value
+}
 const formatter = new Intl.DateTimeFormat("en-CA", {
   timeZone: MEETING_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",

@@ -1,4 +1,4 @@
-﻿export type WorkMode = "FULL_ONSITE" | "HYBRID"
+export type WorkMode = "FULL_ONSITE" | "HYBRID"
 export type Assignment = {
   id: number; employeeId: number; workspaceId: string; mode: WorkMode
   startDate: string; endDate: string | null; referenceMonday: string | null
@@ -48,4 +48,9 @@ export function filterAssignments(assignments: Assignment[], employees: Employee
       (!filters.from || !a.endDate || a.endDate >= filters.from) && (!filters.to || a.startDate <= filters.to) &&
       (filters.status === "ALL" || (filters.status === "CURRENT" ? ["ACTIVE", "UPCOMING"].includes(status) : filters.status === status))
   })
+}
+
+
+export function hasLinkedWorkspaceProfile(employees:Pick<Employee,'email'>[],email:string) {
+  return employees.filter(e=>e.email.toLowerCase()===email.toLowerCase()).length===1
 }

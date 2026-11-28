@@ -1,4 +1,4 @@
-﻿const { test } = require('node:test')
+const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const { minutes, period, localInstant, localParts, intersects } = require('../dist/modules/meeting-rooms/meeting-time')
 const { reservationDto, roomDto } = require('../dist/modules/meeting-rooms/meeting.dto')
@@ -25,4 +25,13 @@ test('meeting DTOs reject forged identity, status, fractional capacities and mal
   for(const extra of [{employeeId:1},{status:'APPROVED'},{participants:1.5},{title:''},{description:{}},{startTime:'10:15'}])assert.throws(()=>reservationDto({...valid,...extra}))
   assert.throws(()=>reservationDto([]))
   assert.throws(()=>roomDto({name:'Room',capacity:4,active:true,opensAt:'18:00',closesAt:'08:00',version:1,features:[]}))
+})
+
+
+test('new booking and room settings DTOs enforce the 06:00-20:00 maximum window',()=>{
+ const draft={roomId:'S.R2',date:'2026-12-01',title:'Boundary test',participants:2,startTime:'06:00',endTime:'06:30'}
+ assert.equal(reservationDto(draft).startTime,'06:00')
+ assert.equal(reservationDto({...draft,startTime:'19:30',endTime:'20:00'}).endTime,'20:00')
+ for(const [startTime,endTime] of [['05:30','06:30'],['19:30','20:30'],['00:00','01:00']])assert.throws(()=>reservationDto({...draft,startTime,endTime}),/06:00/)
+ assert.throws(()=>roomDto({name:'Room',capacity:4,active:true,opensAt:'05:30',closesAt:'20:00',version:1,features:[]}),/06:00/)
 })

@@ -29,6 +29,8 @@ async function main(){
   await m.query(`UPDATE office_workspaces SET assignable=true WHERE id='B.6'`);await service.assign(full(manager.employeeId,'B.6'),admin.user)
   const part=await m.save(Part,m.create(Part,{name:'QA inventory laptop',category:'IT',reference:'QA-ASSET-001',location:'Office',status:'Borrowed',totalQuantity:1,borrowedQuantity:1,availableQuantity:0,quantity:0}))
   await m.save(Reservation,m.create(Reservation,{collaboratorId:admin.employeeId,partId:part.id,quantity:1,status:'Borrowed',expectedReturnDate:date(day(currentDate)+28)}))
+  await service.request({workspaceId:'B.5',mode:'FULL_ONSITE',startDate:currentDate,endDate:null,reason:'QA workspace change'},manager.user).catch(async()=>{await m.query("UPDATE office_workspaces SET assignable=true WHERE id='B.5'");await service.request({workspaceId:'B.5',mode:'FULL_ONSITE',startDate:currentDate,endDate:null,reason:'QA workspace change'},manager.user)})
+  const unlinked=await m.save(User,m.create(User,{name:'QA Unlinked',email:'qa-unlinked@example.test',passwordHash:'local-qa',role:'Collaborator',division:'Division 1',group:'Group 1',emailVerificationStatus:'Verified'}))
   const token=jwt.sign({id:admin.user.id},process.env.JWT_SECRET,{expiresIn:'10m'})
   process.env.VITE_API_URL=`${await app.getUrl()}/api`
   const {createServer}=await import(pathToFileURL(path.join(root,'frontend/node_modules/vite/dist/node/index.js')).href)
@@ -49,7 +51,7 @@ async function main(){
   const target=await send('Target.createTarget',{url:'about:blank'}),attached=await send('Target.attachToTarget',{targetId:target.targetId,flatten:true}),session=attached.sessionId
   const call=(method,params={})=>send(method,params,session)
   await call('Page.enable');await call('Runtime.enable');await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1100,deviceScaleFactor:1,mobile:false})
-  await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{localStorage.setItem('stockdashboard_token',${JSON.stringify(token)});localStorage.setItem('stockdashboard_user',${JSON.stringify(JSON.stringify(admin.user))});localStorage.setItem('stockdashboard_sidebar_collapsed','false')}catch{}`})
+  let initScript=await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{localStorage.setItem('stockdashboard_token',${JSON.stringify(token)});localStorage.setItem('stockdashboard_user',${JSON.stringify(JSON.stringify(admin.user))});localStorage.setItem('stockdashboard_sidebar_collapsed','false')}catch{}`})
   const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value}
   const until=async expression=>{for(let i=0;i<100;i++){if(await evaluate(`Boolean(${expression})`))return;await wait(100)}throw Error(`Timed out: ${expression}`)}
   const clickText=async text=>{const clicked=await evaluate(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)});b?.click();return !!b})()`);assert(clicked,`Button not found: ${text}`)}
@@ -84,22 +86,27 @@ async function main(){
   assert.equal(await evaluate("document.querySelector('.office-map').style.width"),'100%')
   await evaluate("document.querySelector('[aria-label=\"Clear map selection\"]').click()")
   assert((await evaluate("document.querySelector('.office-detail').innerText")).includes('Pick a space'))
-  await clickText('Workstation Assignments');await until("document.querySelector('.office-assignment-list') && !document.body.innerText.includes('Loading workspace records')")
+  await clickText('Workstation Assignments');await until("document.querySelector('.office-mode-card') && !document.querySelector('.office-assignment-form fieldset').disabled");assert.equal(await evaluate("!!document.querySelector('.office-assignment-list')"),false)
   assert(!(await evaluate('document.body.innerText')).includes('Employee workspace profiles'))
   assert(!(await evaluate('document.body.innerText')).includes('Responsible Manager'))
   await screenshot('desktop-assignments.png')
-  await clickText('My Workspace');await until("document.querySelector('.workspace-information') && document.querySelector('.schedule-week')")
-  assert((await evaluate('document.body.innerText')).includes('QA-ASSET-001'))
+  await clickText('My Workspace');await until("document.querySelector('.office-context-note')");assert.equal(await evaluate("!!document.querySelector('.workspace-information')"),false)
   await screenshot('desktop-my-workspace.png')
   await clickText('Collaborators');await until("document.body.innerText.includes('QA Admin') && [...document.querySelectorAll('button')].some(b=>b.textContent.includes('Workspace & Equipment'))")
   await evaluate("(()=>{const row=[...document.querySelectorAll('tr')].find(r=>r.innerText.includes('QA Admin'));[...row.querySelectorAll('button')].find(b=>b.textContent.includes('Workspace & Equipment')).click()})()")
   await until("document.querySelector('.employee-workspace-administration select')")
-  assert((await evaluate('document.body.innerText')).includes('Responsible Manager'))
+  assert((await evaluate('document.body.innerText')).includes('Responsible Manager'));assert((await evaluate('document.body.innerText')).includes('QA-ASSET-001'));assert.equal(await evaluate("!!document.querySelector('.employee-assignment-controls')"),true);await screenshot('desktop-employee-profile.png')
   await clickText('Close')
   await clickText('Office Map');await until("document.querySelector('[data-space-id=\"S.R2\"]')")
   await evaluate("document.querySelector('[data-space-id=\"S.R2\"]').dispatchEvent(new MouseEvent('click',{bubbles:true}))")
   await until("document.querySelector('.room-hourly-preview')")
   await clickText('Request a meeting room');await until("document.querySelector('.meeting-room-card.selected')?.innerText.includes('S.R2')")
+  await until("document.querySelectorAll('.meeting-slot').length===28")
+  for(const name of ['Meeting Room 1','S.R2','S.R3']){await evaluate(`(()=>{const b=[...document.querySelectorAll('.meeting-room-card')].find(b=>b.innerText.includes(${JSON.stringify(name)}));b.click()})()`);await until("document.querySelectorAll('.meeting-slot').length===28");assert((await evaluate("document.querySelector('.meeting-slot').innerText")).includes('06:00'));assert((await evaluate("[...document.querySelectorAll('.meeting-slot')].at(-1).innerText")).includes('20:00'))}
+  await evaluate("document.querySelector('[aria-label=\"Next meeting day\"]').click()");await until("document.querySelector('.meeting-slot:not(:disabled)')")
+  await evaluate("(()=>{const b=[...document.querySelectorAll('.meeting-slot:not(:disabled)')];b[0].click()})()");await evaluate("(()=>{const b=[...document.querySelectorAll('.meeting-slot:not(:disabled)')];b[1].click()})()");await until("document.querySelector('.meeting-selection-summary').innerText.includes('60 minutes')");await screenshot('desktop-meetings.png')
+  await clickText('Workspace Requests');await until("document.querySelector('.office-request-table')");await screenshot('desktop-workspace-requests.png')
+  await evaluate("document.querySelector('[aria-label=\"View request details\"]').click()");await until("document.body.innerText.includes('QA workspace change')");await clickText('Close');await evaluate("document.querySelector('[aria-label=\"Approve workspace request\"]').click()");await until("document.body.innerText.includes('Approve workspace change?')");await clickText('Approve request');await until("document.querySelector('.office-request-status.approved')")
   await clickText('Office Map');await until("document.querySelector('.office-map-layout')")
   await evaluate("document.querySelector('[aria-label=\"Collapse sidebar\"]')?.click()")
   await call('Emulation.setDeviceMetricsOverride',{width:390,height:1000,deviceScaleFactor:1,mobile:true})
@@ -107,12 +114,16 @@ async function main(){
   const mobile=await evaluate("({viewport:innerWidth,body:document.documentElement.scrollWidth,columns:getComputedStyle(document.querySelector('.office-map-layout')).gridTemplateColumns,sidebar:getComputedStyle(document.querySelector('.office-map-sidebar')).display})")
   assert(mobile.body<=mobile.viewport+1,`Mobile document overflow: ${JSON.stringify(mobile)}`)
   assert.equal(mobile.sidebar,'flex')
-  await clickText('My Workspace');await until("document.querySelector('.workspace-information')")
+  await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:initScript.identifier})
+  async function loginAs(user){const actorToken=jwt.sign({id:user.id},process.env.JWT_SECRET,{expiresIn:'10m'});initScript=await call('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('stockdashboard_token',${JSON.stringify(actorToken)});localStorage.setItem('stockdashboard_user',${JSON.stringify(JSON.stringify(user))});localStorage.setItem('stockdashboard_sidebar_collapsed','true')`});await call('Page.reload');await until("document.querySelector('[aria-label=\"Expand sidebar\"]')");await evaluate("document.querySelector('[aria-label=\"Expand sidebar\"]').click()");await until("document.body.innerText.includes('My Workspace')");await clickText('My Workspace');await until("document.querySelector('.office-workspace-form') && !document.querySelector('.office-workspace-form fieldset').disabled");await evaluate("document.querySelector('[aria-label=\"Collapse sidebar\"]').click()")}
+  await loginAs(member.user);await wait(500);assert.equal(await evaluate("!!document.querySelector('.workspace-information')"),false);assert.equal(await evaluate("!!document.querySelector('.office-context-note')"),false)
+
   const profileWidth=await evaluate('document.documentElement.scrollWidth')
   assert(profileWidth<=390,`Mobile profile overflow: ${profileWidth}`)
   await screenshot('mobile-my-workspace.png')
+  await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:initScript.identifier});await loginAs(unlinked);await until("document.querySelector('.office-context-note')");assert.equal(await evaluate("document.querySelector('.office-workspace-form button[type=submit]').disabled"),true);assert(!(await evaluate('document.body.innerText')).includes('No linked employee profile.'));await screenshot('mobile-unlinked-workspace.png')
   assert.equal(errors.length,0,`Browser runtime errors: ${errors.join(', ')}`)
-  fs.writeFileSync(path.join(out,'verification.json'),JSON.stringify({desktop:{width:1440,height:1100},mobile:{...mobile,profileWidth},checks:['room geometry and identities','workstation keyboard selection','authorized occupant detail','zoom/reset/clear','redundant profile removal','My Workspace equipment and grouped calendar','employee administration responsible-manager control','meeting calendar integration','responsive document width','no runtime exceptions'],database:'Disposable QA database removed on completion'},null,2))
+  fs.writeFileSync(path.join(out,'verification.json'),JSON.stringify({desktop:{width:1440,height:1100},mobile:{...mobile,profileWidth},checks:['room geometry and identities','workstation keyboard selection','authorized occupant detail','zoom/reset/clear','redundant profile removal','My Workspace request form without profile card','linked and unlinked request guards','employee profile equipment retained','all three calendars have 28 slots','consecutive meeting selection and duration','workspace request table and details','Admin workspace approval through shared confirmation','employee administration responsible-manager control','meeting calendar integration','responsive document width','no runtime exceptions'],database:'Disposable QA database removed on completion'},null,2))
   console.log('Office browser acceptance passed at desktop and mobile widths. Screenshots: artifacts/office-ui')
  }catch(error){
   if(failureScreenshot)try{await failureScreenshot('failed.png')}catch{}

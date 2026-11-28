@@ -1,6 +1,6 @@
-﻿import { test } from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { filterAssignments, assignmentStatus, monday, shiftDate } from '../src/features/office/workspaceView.ts'
+import { filterAssignments, assignmentStatus, monday, shiftDate, hasLinkedWorkspaceProfile } from '../src/features/office/workspaceView.ts'
 const employees = [{id:1,name:'Collaborator A',division:'Division 1'},{id:2,name:'Collaborator B',division:'Division 2'}]
 const full = (id, employeeId, workspaceId, startDate, endDate = null) => ({id,employeeId,workspaceId,startDate,endDate,mode:'FULL_ONSITE',cancelled:false})
 const assignments = [full(1,1,'WS-012','2026-11-09'), {...full(2,2,'WS-013','2026-12-01'),mode:'HYBRID'}, full(3,1,'B.3','2026-01-01','2026-01-31'), {...full(4,2,'WS-014','2026-11-09'),cancelled:true}]
@@ -21,4 +21,12 @@ test('inclusive date filtering handles indefinite assignments and boundary dates
 })
 test('map date/week navigation and reference Mondays cross year boundaries deterministically',()=>{
  assert.equal(monday('2027-01-01'),'2026-12-28'); assert.equal(shiftDate('2026-12-28',7),'2027-01-04')
+})
+
+
+test('request eligibility requires exactly one existing authenticated employee link',()=>{
+ assert.equal(hasLinkedWorkspaceProfile([],'member@example.test'),false)
+ assert.equal(hasLinkedWorkspaceProfile([{email:'other@example.test'}],'member@example.test'),false)
+ assert.equal(hasLinkedWorkspaceProfile([{email:'MEMBER@example.test'}],'member@example.test'),true)
+ assert.equal(hasLinkedWorkspaceProfile([{email:'member@example.test'},{email:'MEMBER@example.test'}],'member@example.test'),false)
 })

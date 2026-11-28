@@ -678,3 +678,96 @@ The surrounding dashboard/sidebar keeps its established Scalian styling; only
 the Office Management presentation and employee profile presentation changed.
 Browser QA used isolated fixture accounts. Its existing stream compatibility
 warning and backend pg startup deprecation warning remain outside this refinement.
+
+
+## Office workflow consistency refinement (24 November 2026)
+
+This section supersedes the earlier My Workspace presentation and validation
+counts above. The five Office tabs retain the light Office Map palette and reuse
+the dashboard Modal, ConfirmModal, IconButton, FilterButton, StatusBadge and
+Pagination components and established table utility styles. OfficeRequestTable
+shares those controls between workspace requests and meeting reservations;
+o application-wide design system or dependencies were added.
+
+### Meetings: permitted hours and presentation
+
+The maximum booking window is now 06:00-20:00 Casablanca wall time. Availability
+returns exactly 28 half-hour slots for each room, including grey slots outside
+narrower configured opening hours. The first is 06:00-06:30 and the last is
+19:30-20:00. Calendar, map details, time selectors, request/edit forms and room
+settings use the same bounds. Selectors intersect these bounds with room hours.
+Backend reservation, approved modification, approval and maintenance validation
+reject out-of-window intervals even for legacy rooms with wider opening hours.
+Historical reservations remain readable; no migration rewrites or deletes them.
+Existing Casablanca Ramadan offset and ambiguous/nonexistent-time handling stay
+in place. Analytics opening minutes use the effective permitted opening window.
+
+Compact capacity/availability room cards lead into a responsive calendar/form
+layout. Consecutive available slots populate start/end selectors and duration.
+Pending requests retain orange styling and remain selectable; approved is
+purple, available mint, blocked grey and selection outlined in navy. Reservation
+tables include search, scope/status filters, badges, details, scoped actions and
+shared confirmation dialogs. Admin maintenance, room configuration, audit and
+approved-reservation editing remain available.
+
+### Workspace assignments and employee profiles
+
+Workstation Assignments now contains only the assignment workflow. The former
+listing, search, filters, count and list empty state have been removed from this
+page. Backend APIs, assignment records and history remain intact. The form groups
+employee/workspace, working mode, dates, schedule/availability and actions. Full
+Presentiel and Hybrid are radio cards, finite end dates are optional through an
+indefinite checkbox, and the existing backend preview supplies the four-week
+calendar and checks the full conflict horizon before confirmation.
+
+Authorized map users can modify/reassign with employee/workspace preselected or
+cancel through confirmation. Employee Workspace & Equipment dialogs retain
+borrowed inventory references, attendance, upcoming assignments and history;
+expandable assignment controls provide edit/reassign/cancel without restoring
+the redundant assignments page listing. Manager/private-office restrictions
+remain enforced by existing backend policies.
+
+My Workspace now shows the change-request workflow only. It no longer renders
+the Workspace & Equipment profile card or its red missing-link warning. A unique
+case-insensitive authenticated email match to an existing scoped employee profile
+is required before request preview/submission. Unlinked users receive a concise
+contextual note beside disabled actions; server-side profile validation is
+unchanged. Admin continues to manage assignments directly. Collaborator-to-Manager
+and Manager-to-Admin routing, approval conflict checks and self-approval rejection
+remain unchanged.
+
+Workspace Requests is a compact inbox with pending count, authorized employee
+search, friendly status filters, paginated table, contextual empty states and
+permission-scoped icon actions. Details show current/requested workspace, mode,
+period, reason, backend-generated attendance preview, submitted/decision dates
+and decision comment. Request history presents the persisted submission/current
+decision facts; it does not invent a new event history. Approve/reject/cancel use
+the existing confirmation component and Office success/error notifications.
+
+### Validation and remaining limitations
+
+- Backend: 72 tests pass, including authenticated PostgreSQL workflow, permissions,
+  concurrency, 28-slot limits, boundary bookings, narrower hours, legacy pending
+  approval rejection and historical reservation preservation. Production build
+  passes as part of the backend test command.
+- Frontend: 20 tests pass, covering rendered forms/tables/profile/map integration,
+  allowed selectors/calendar slots, unique employee linking and disabled unlinked
+  submissions. Production build passes.
+- Headless Chrome: actual desktop (1440x1100) and mobile (390x1000) checks use a
+  disposable database and real application services. All three calendars display
+  28 slots, consecutive selection updates duration, request details open,
+  assignment list removal and employee-profile equipment retention are verified,
+  and linked/unlinked My Workspace forms have the expected contextual guards.
+  Map interactions and mobile document width remain covered; no runtime
+  exceptions were reported. Screenshots/verification are in artifacts/office-ui.
+- The application database was not reset, migrated or seeded. QA records exist
+  only in the disposable database, which is removed after browser validation.
+  No commit or push was performed.
+
+Existing frontend bundle-size and development stream compatibility warnings and
+PostgreSQL startup deprecation warnings remain. Cross-session refresh remains
+manual. Browser QA covers selected UI paths; exhaustive role, approval and
+concurrency cases are exercised by authenticated backend integration tests.
+Legacy reservations outside the permitted window remain in lists/history but
+have no nighttime calendar cells. Existing wider room configurations are not
+silently rewritten; subsequent settings saves must select permitted hours.

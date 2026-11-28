@@ -383,7 +383,7 @@ export function CollaboratorsPage({
         />
       </div>
 
-      {workspaceEmployee && <Modal title="Employee profile" onClose={() => setWorkspaceEmployee(null)} maxWidth="max-w-5xl"><div className="office-profile-dialog">{currentUser.role === "Admin" && <EmployeeWorkspaceAdministration employeeId={workspaceEmployee} apiFetch={apiFetch} onSaved={()=>void reloadCollaborators()} />}<WorkspaceProfile apiFetch={apiFetch} employeeId={workspaceEmployee} onNavigate={onNavigate} /></div></Modal>}
+      {workspaceEmployee && <Modal title="Employee profile" onClose={() => setWorkspaceEmployee(null)} maxWidth="max-w-5xl"><div className="office-profile-dialog">{currentUser.role === "Admin" && <EmployeeWorkspaceAdministration employeeId={workspaceEmployee} apiFetch={apiFetch} onSaved={()=>void reloadCollaborators()} />}<WorkspaceProfile apiFetch={apiFetch} employeeId={workspaceEmployee} onNavigate={onNavigate} currentUser={currentUser} /></div></Modal>}
       {isModalOpen && (
         <CollaboratorModal
           collaborator={editingCollaborator}

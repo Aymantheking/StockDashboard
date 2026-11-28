@@ -30,7 +30,7 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       DB_DATABASE: ${DB_DATABASE:-stock_dashboard}
       DB_SYNCHRONIZE: ${DB_SYNCHRONIZE:-true}
-      JWT_SECRET: ${JWT_SECRET:-replace-with-a-secure-secret}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to a cryptographically generated secret before starting}
     ports:
       - "3000:3000"
     depends_on:

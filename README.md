@@ -37,8 +37,9 @@ Copy-Item backend/.env.example backend/.env
 Copy-Item frontend/.env.example frontend/.env
 ```
 
-Configure the copied environment files before starting services. In separate
-terminals:
+Configure the copied environment files before starting services. JWT_SECRET is
+required and has no fallback; follow [secure authentication setup](docs/auth/SECURE_AUTH_SETUP.md)
+for secret generation and explicit first-Admin initialization. In separate terminals:
 
 ```powershell
 npm.cmd run start:dev --prefix backend
@@ -66,12 +67,14 @@ their locally started processes. Never commit real environment files or secrets.
 `VITE_API_URL` must be reachable by the user's browser; same-origin `/api` can use
 the supplied Nginx proxy. Example values are not production configuration.
 
-Startup currently runs migrations, may synchronize schemas, seeds default/test
-accounts and performs compatibility initialization. Do not point development at
-valuable data. The audit's privileged seed-account, JWT fallback, workspace
-schema-drift and stock-transaction findings remain unresolved; remediation needs
-separate approval. This cleanup does not production-harden the application.
-Preserve existing migrations and data.
+Startup currently runs migrations, may synchronize schemas and performs non-auth
+compatibility initialization. It no longer creates or rewrites user accounts.
+The first Admin is provisioned through an explicit command; existing credentials
+and roles are preserved. Review the authentication upgrade/runbook before restart,
+especially if an installation used a weak or fallback signing secret. Previously
+seeded passwords require an authorized manual review/rotation, not automatic reset.
+Do not point development at valuable data. Schema-drift, stock transactions and
+broader deployment hardening remain deferred; preserve migrations and data.
 
 ## Validation and builds
 
@@ -120,6 +123,8 @@ migrations as cleanup. TLS and ingress controls require deployment configuration
 - [Office design](docs/office/SCALIAN_OFFICE_DESIGN.md)
 - [Repository audit](docs/audit/REPOSITORY_AUDIT.md)
 - [Phase 1 cleanup report](docs/audit/PHASE_1_CLEANUP_REPORT.md)
+- [Secure authentication setup](docs/auth/SECURE_AUTH_SETUP.md)
+- [Phase 2A security report](docs/audit/PHASE_2A_SECURITY_REPORT.md)
 
 Historical branding and integration plans remain references; their presence
 does not mean every proposed integration is implemented.

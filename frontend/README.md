@@ -39,7 +39,9 @@ argument. Keep real environment files local.
 - `src/assets/`: active login/header/PDF branding; `public/favicon.svg` is linked
   by HTML. Other public images are retained for possible external consumers.
 
-Axios services and the root authenticated Fetch wrapper remain in use. Backend
+Axios services and authenticated Fetch remain separate, with a shared per-session
+cancellation/expiry boundary. Logout clears credentials and unmounts user-scoped
+data; it does not revoke issued server tokens. Backend
 guards enforce access independently of frontend role visibility. Office retains
 the map, assignments, hybrid schedules, workspace requests, meeting calendars
 and employee Workspace & Equipment integration.
@@ -50,3 +52,5 @@ styles and filenames are preserved.
 
 See the [root runbook](../README.md), [architecture](../PROJECT_ARCHITECTURE.md)
 and [Office design](../docs/office/SCALIAN_OFFICE_DESIGN.md).
+
+See [authentication setup and token lifetime](../docs/auth/SECURE_AUTH_SETUP.md).

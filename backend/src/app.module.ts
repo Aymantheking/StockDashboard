@@ -1,3 +1,4 @@
+import { validateAuthenticationEnvironment } from "./modules/auth/auth-configuration"
 import { MeetingRoom, MeetingRoomReservation, MeetingRoomBlockedInterval, MeetingReservationAudit } from "./modules/meeting-rooms/meeting-room.entity"
 import { MeetingRoomsModule } from "./modules/meeting-rooms/meeting-rooms.module"
 import { AddMeetingRooms1794873600000 } from "./database/migrations/1794873600000-AddMeetingRooms"
@@ -39,7 +40,7 @@ import { OfficeModule } from "./modules/office/office.module"
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateAuthenticationEnvironment }),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({

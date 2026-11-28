@@ -1,0 +1,20 @@
+{
+  "checks": [
+    "actual Admin login",
+    "dashboard and notifications logout",
+    "storage cleared",
+    "refresh and protected content after logout",
+    "Office logout",
+    "pending API cancellation",
+    "Manager login after logout",
+    "Collaborator login and prior-user data isolation",
+    "invalid token automatic logout",
+    "expired token automatic logout",
+    "no unauthorized loop",
+    "no runtime exceptions",
+    "client-only logout does not revoke issued JWT"
+  ],
+  "cancelledRequests": 71,
+  "database": "Disposable fixture database removed on completion",
+  "trackedOfficeScreenshotsChanged": false
+}

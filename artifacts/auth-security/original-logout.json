@@ -1,0 +1,9 @@
+{
+  "baseline": "a1b2b479965ddc95ccac08117933563b2e629547",
+  "result": "Reproduced blank page after clicking Logout",
+  "cause": "React click event stored in authError through direct onLogout callback",
+  "applicationDatabaseModified": false,
+  "observedConsoleError": "Objects are not valid as a React child (React click-event object)",
+  "baselineHeaderBlob": "9fb01b9483d85b604b8981686df60b6bc9fe0c9f",
+  "baselineAppBlob": "ee4092fcb1275665f58baae3e9cea854a7eec340"
+}

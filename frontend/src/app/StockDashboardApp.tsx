@@ -1,3 +1,4 @@
+import { AuthSession, clearStoredSession, readStoredSession, saveStoredSession, sessionExpiredMessage } from "../features/auth/authSession"
 import { useEffect, useState } from "react"
 import {
   endpoints,
@@ -145,28 +146,27 @@ function normalizePart(part: Part): Part {
   }
 }
 
-function getStoredUser() {
-  const storedUser = localStorage.getItem("stockdashboard_user")
-
-  if (!storedUser) {
-    return null
+function App() {
+  const [session, setSession] = useState<AuthResponse | null>(() => readStoredSession(localStorage))
+  const [authError, setAuthError] = useState("")
+  function logout(message?: unknown) {
+    clearStoredSession(localStorage)
+    setSession(null)
+    setAuthError(typeof message === "string" ? message : "")
   }
-
-  try {
-    return JSON.parse(storedUser) as AuthUser
-  } catch {
-    localStorage.removeItem("stockdashboard_user")
-    return null
+  function login(response: AuthResponse) {
+    saveStoredSession(localStorage, response)
+    setSession(response)
+    setAuthError("")
   }
+  return session
+    ? <AuthenticatedApp key={session.accessToken} authToken={session.accessToken} currentUser={session.user} onLogout={logout}/>
+    : <LoginPage authError={authError} onLogin={login} setAuthError={setAuthError}/>
 }
 
-function App() {
+function AuthenticatedApp({ authToken, currentUser, onLogout }: { authToken: string; currentUser: AuthUser; onLogout: (message?: unknown) => void }) {
+  const [requestSession] = useState(() => new AuthSession(authToken, () => onLogout(sessionExpiredMessage)))
   const [activePage, setActivePage] = useState("Dashboard")
-  const [authToken, setAuthToken] = useState(
-    () => localStorage.getItem("stockdashboard_token") || ""
-  )
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(getStoredUser)
-  const [authError, setAuthError] = useState("")
   const [parts, setParts] = useState<Part[]>([])
   const [isLoadingParts, setIsLoadingParts] = useState(true)
   const [partsError, setPartsError] = useState<string | null>(null)
@@ -248,48 +248,21 @@ function App() {
     )
   }, [isSidebarCollapsed])
 
-  function handleLogout(message = "") {
-    localStorage.removeItem("stockdashboard_token")
-    localStorage.removeItem("stockdashboard_user")
-    setAuthToken("")
-    setCurrentUser(null)
-    setAuthError(message)
-    setActivePage("Dashboard")
-  }
-
-  function handleLogin(authResponse: AuthResponse) {
-    localStorage.setItem("stockdashboard_token", authResponse.accessToken)
-    localStorage.setItem("stockdashboard_user", JSON.stringify(authResponse.user))
-    setAuthToken(authResponse.accessToken)
-    setCurrentUser(authResponse.user)
-    setAuthError("")
-    setActivePage("Dashboard")
+  function handleLogout() {
+    requestSession.dispose()
+    onLogout()
   }
 
   useEffect(() => {
-    configureApiClient(
-      () => authToken || localStorage.getItem("stockdashboard_token"),
-      () => handleLogout("Your session has expired. Please log in again.")
-    )
-  }, [authToken])
+    requestSession.activate()
+    const release = configureApiClient(requestSession)
+    return () => { release(); requestSession.dispose() }
+  }, [requestSession])
 
-  async function apiFetch(url: string, options: RequestInit = {}) {
-    const headers = new Headers(options.headers)
-    headers.set("Authorization", `Bearer ${authToken}`)
-
-    const response = await fetch(url, {
-      ...options,
-      headers,
-    })
-
-    if (response.status === 401) {
-      handleLogout("Your session has expired. Please log in again.")
-    }
-
-    return response
-  }
+  const apiFetch = requestSession.fetch
 
   async function loadParts() {
+    const isCurrent = requestSession.checkpoint()
     try {
       setIsLoadingParts(true)
       setPartsError(null)
@@ -297,39 +270,45 @@ function App() {
       const data = await inventoryApi.list()
       setParts(data.map(normalizePart))
     } catch {
+      if (!isCurrent()) return
       setPartsError("Failed to load parts from backend")
     } finally {
-      setIsLoadingParts(false)
+      if (isCurrent()) setIsLoadingParts(false)
     }
   }
 
   async function loadCollaborators() {
+    const isCurrent = requestSession.checkpoint()
     try {
       setIsLoadingCollaborators(true)
       setCollaboratorsError(null)
 
       setCollaborators(await collaboratorApi.list())
     } catch {
+      if (!isCurrent()) return
       setCollaboratorsError("Failed to load collaborators from backend")
     } finally {
-      setIsLoadingCollaborators(false)
+      if (isCurrent()) setIsLoadingCollaborators(false)
     }
   }
 
   async function loadReservations() {
+    const isCurrent = requestSession.checkpoint()
     try {
       setIsLoadingReservations(true)
       setReservationsError(null)
 
       setReservations(await reservationApi.list())
     } catch {
+      if (!isCurrent()) return
       setReservationsError("Failed to load reservations from backend")
     } finally {
-      setIsLoadingReservations(false)
+      if (isCurrent()) setIsLoadingReservations(false)
     }
   }
 
   async function loadAnalytics() {
+    const isCurrent = requestSession.checkpoint()
     try {
       setIsLoadingAnalytics(true)
       setAnalyticsError(null)
@@ -343,13 +322,15 @@ function App() {
       const data = (await response.json()) as AnalyticsSummary
       setAnalyticsSummary(data)
     } catch {
+      if (!isCurrent()) return
       setAnalyticsError("Failed to load analytics")
     } finally {
-      setIsLoadingAnalytics(false)
+      if (isCurrent()) setIsLoadingAnalytics(false)
     }
   }
 
   async function loadRequests() {
+    const isCurrent = requestSession.checkpoint()
     try {
       setIsLoadingRequests(true)
       setRequestsError(null)
@@ -363,13 +344,15 @@ function App() {
       setPartRequests(requests)
       setMissingItemRequests(missingRequests)
     } catch {
+      if (!isCurrent()) return
       setRequestsError("Failed to load requests")
     } finally {
-      setIsLoadingRequests(false)
+      if (isCurrent()) setIsLoadingRequests(false)
     }
   }
 
   async function loadUsers() {
+    const isCurrent = requestSession.checkpoint()
     if (currentUser?.role !== "Admin") {
       return
     }
@@ -384,11 +367,13 @@ function App() {
 
       setUsers((await response.json()) as AuthUser[])
     } catch {
+      if (!isCurrent()) return
       setUsersError("Failed to load users")
     }
   }
 
   async function loadSettings() {
+    const isCurrent = requestSession.checkpoint()
     try {
       setSettingsError(null)
       const response = await apiFetch(SETTINGS_API_URL)
@@ -410,11 +395,13 @@ function App() {
           : current.inventoryCategories,
       }))
     } catch {
+      if (!isCurrent()) return
       setSettingsError("Failed to load settings")
     }
   }
 
   async function loadPurchases() {
+    const isCurrent = requestSession.checkpoint()
     if (
       currentUser?.role !== "Admin" &&
       currentUser?.role !== "Inventory Manager"
@@ -433,13 +420,15 @@ function App() {
 
       setPurchases((await response.json()) as Purchase[])
     } catch {
+      if (!isCurrent()) return
       setPurchasesError("Failed to load purchases")
     } finally {
-      setIsLoadingPurchases(false)
+      if (isCurrent()) setIsLoadingPurchases(false)
     }
   }
 
   async function loadSuppliers() {
+    const isCurrent = requestSession.checkpoint()
     if (
       currentUser?.role !== "Admin" &&
       currentUser?.role !== "Inventory Manager"
@@ -458,13 +447,15 @@ function App() {
 
       setSuppliers((await response.json()) as Supplier[])
     } catch {
+      if (!isCurrent()) return
       setSuppliersError("Failed to load suppliers")
     } finally {
-      setIsLoadingSuppliers(false)
+      if (isCurrent()) setIsLoadingSuppliers(false)
     }
   }
 
   async function loadNotificationSummary() {
+    const isCurrent = requestSession.checkpoint()
     try {
       const response = await apiFetch(NOTIFICATIONS_API_URL)
 
@@ -476,11 +467,13 @@ function App() {
         normalizeNotificationSummary((await response.json()) as NotificationSummary)
       )
     } catch {
+      if (!isCurrent()) return
       setNotificationSummary(emptyNotificationSummary())
     }
   }
 
   async function markAllNotificationsSeen() {
+    const isCurrent = requestSession.checkpoint()
     try {
       const response = await apiFetch(`${NOTIFICATIONS_BASE_API_URL}/read-all`, {
         method: "PUT",
@@ -494,11 +487,13 @@ function App() {
         normalizeNotificationSummary((await response.json()) as NotificationSummary)
       )
     } catch {
+      if (!isCurrent()) return
       await loadNotificationSummary()
     }
   }
 
   async function markNotificationSeen(notificationId: string) {
+    const isCurrent = requestSession.checkpoint()
     try {
       const response = await apiFetch(
         `${NOTIFICATIONS_BASE_API_URL}/${notificationId}/read`,
@@ -515,11 +510,13 @@ function App() {
         normalizeNotificationSummary((await response.json()) as NotificationSummary)
       )
     } catch {
+      if (!isCurrent()) return
       await loadNotificationSummary()
     }
   }
 
   async function deleteNotification(notificationId: string) {
+    const isCurrent = requestSession.checkpoint()
     try {
       const response = await apiFetch(
         `${NOTIFICATIONS_BASE_API_URL}/${notificationId}`,
@@ -536,11 +533,13 @@ function App() {
         normalizeNotificationSummary((await response.json()) as NotificationSummary)
       )
     } catch {
+      if (!isCurrent()) return
       await loadNotificationSummary()
     }
   }
 
   async function clearReadNotifications() {
+    const isCurrent = requestSession.checkpoint()
     try {
       const response = await apiFetch(
         `${NOTIFICATIONS_BASE_API_URL}/clear-read`,
@@ -557,6 +556,7 @@ function App() {
         normalizeNotificationSummary((await response.json()) as NotificationSummary)
       )
     } catch {
+      if (!isCurrent()) return
       await loadNotificationSummary()
     }
   }
@@ -586,16 +586,6 @@ function App() {
       loadUsers()
     }
   }, [authToken])
-
-  if (!authToken || !currentUser) {
-    return (
-      <LoginPage
-        authError={authError}
-        onLogin={handleLogin}
-        setAuthError={setAuthError}
-      />
-    )
-  }
 
   const pages = getVisiblePages(currentUser)
   const canManageParts = hasRole(currentUser, ["Admin", "Inventory Manager"])

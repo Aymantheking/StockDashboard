@@ -68,7 +68,7 @@ export function Header({
 
         <button
           type="button"
-          onClick={onLogout}
+          onClick={() => onLogout()}
           title="Logout"
           aria-label="Logout"
           className="inline-flex shrink-0 items-center justify-center rounded border border-[var(--primary)] p-2 text-sm font-semibold text-[var(--primary)] transition hover:bg-[var(--hover)]"

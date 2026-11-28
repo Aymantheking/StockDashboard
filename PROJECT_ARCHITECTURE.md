@@ -471,9 +471,11 @@ Purchase-table exports respect active filters.
 
 ## 10. Security
 
-- Stored user password hashes use bcryptjs. Fixed bootstrap/test passwords
-  remain in startup source and require separate security remediation.
-- Login issues signed JWT access tokens.
+- Stored user password hashes use bcryptjs. Startup no longer seeds/rewrites
+  accounts; an explicit empty-installation Admin command hashes operator-supplied
+  credentials. Previously seeded accounts need manual credential review.
+- Login issues HS256 JWT access tokens using a centrally validated explicit
+  secret and the existing eight-hour expiry; no fallback secret is supplied.
 - Protected controllers use JWT and role guards.
 - Services enforce ownership, role, status-transition, and stock rules.
 - Frontend permission checks improve UX but do not replace backend enforcement.
@@ -552,10 +554,13 @@ lint script. Existing frontend lint debt remains visible. The optional browser
 harness normally writes tracked QA evidence and must use an isolated output
 location when those artifacts must be preserved.
 
-Startup can run migrations/schema synchronization, seed default/test accounts
-and perform compatibility initialization. Do not infer production hardening from
-working Docker builds. SEC-001..003 and DB-001..005 in the
-[repository audit](docs/audit/REPOSITORY_AUDIT.md) remain deferred; migrations,
-credentials, records, permissions and transaction rules were not changed by
-Phase 1. LDAP/SSO, automatic directory synchronization and Software Center
-packaging remain proposals in the historical integration plan.
+Startup can run migrations/schema synchronization and non-auth compatibility
+initialization. Phase 2A removes automatic user seeding and user field rewrites,
+requires explicit JWT configuration and fixes session logout/cancellation.
+Existing accounts/roles/passwords are preserved. The explicit admin:init command
+refuses installations containing any users and does not run schema changes.
+See [secure setup](docs/auth/SECURE_AUTH_SETUP.md) for bootstrap, upgrade and
+rotation procedures. Client logout is not server-side JWT revocation.
+SEC-003 and DB-001..005 remain deferred; no database integrity/transaction or
+broader deployment hardening was included. LDAP/SSO, directory synchronization
+and Software Center packaging remain proposed integrations.

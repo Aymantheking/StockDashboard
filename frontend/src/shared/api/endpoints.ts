@@ -3,6 +3,7 @@ const API_BASE_URL = (
 ).replace(/\/+$/, "")
 
 export const endpoints = {
+  office: `${API_BASE_URL}/office`,
   analyticsSummary: `${API_BASE_URL}/analytics/summary`,
   auth: `${API_BASE_URL}/auth`,
   collaborators: `${API_BASE_URL}/collaborators`,

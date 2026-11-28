@@ -1,5 +1,7 @@
 import type { ReactNode } from "react"
+import { LogOut } from "lucide-react"
 import type { AuthUser } from "../../features/auth/authTypes"
+import Logo from "../../assets/Logo.png"
 
 export function Header({
   currentUser,
@@ -7,23 +9,31 @@ export function Header({
   notifications,
   onToggleNotifications,
   onLogout,
+  onNavigateHome,
 }: {
   currentUser: AuthUser
   notificationCount: number
   notifications?: ReactNode
   onToggleNotifications: () => void
   onLogout: () => void
+  onNavigateHome: () => void
 }) {
   return (
-    <header className="sticky top-0 z-50 flex min-h-20 items-center justify-between bg-black px-4 py-2 text-white shadow-lg sm:px-6">
-      <h1 className="text-lg font-bold text-yellow-400 sm:text-2xl">
-        Bertrandt Inventory System
+    <header className="sticky top-0 z-50 flex min-h-20 flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-white px-4 py-2 text-[var(--text)] shadow-sm sm:px-6">
+      <h1 className="min-w-0 text-lg font-bold text-[var(--primary)] sm:text-2xl">
+        <button
+          type="button"
+          onClick={onNavigateHome}
+          className="cursor-pointer rounded text-left transition hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--primary)]"
+        >
+          Scalian Inventory System
+        </button>
       </h1>
 
-      <div className="relative flex items-center gap-4">
+      <div className="relative ml-auto flex items-center gap-3 sm:gap-4">
         <button
           onClick={onToggleNotifications}
-          className="relative rounded-full border border-gray-700 p-2 text-yellow-400 hover:border-yellow-400"
+          className="relative rounded-full border border-[var(--border)] p-2 text-[var(--primary)] transition hover:border-[var(--primary)] hover:bg-[var(--hover)]"
           title="Notifications"
         >
           <svg
@@ -39,31 +49,41 @@ export function Header({
             <path d="M13.73 21a2 2 0 0 1-3.46 0" />
           </svg>
           {notificationCount > 0 && (
-            <span className="absolute -right-2 -top-2 min-w-5 rounded-full bg-yellow-400 px-1.5 py-0.5 text-xs font-bold text-black">
+            <span className="absolute -right-2 -top-2 min-w-5 rounded-full bg-[var(--magenta)] px-1.5 py-0.5 text-xs font-bold text-white">
               {notificationCount}
             </span>
           )}
         </button>
 
-        {notifications}
+        {notifications && (
+          <div className="absolute right-0 top-full mt-3 [&>div]:static [&>div]:max-w-[calc(100vw-2rem)]">
+            {notifications}
+          </div>
+        )}
 
         <div className="hidden text-right sm:block">
           <p className="text-sm font-semibold">{currentUser.name}</p>
-          <p className="text-xs text-gray-300">{currentUser.role}</p>
+          <p className="text-xs text-[var(--text-secondary)]">{currentUser.role}</p>
         </div>
 
         <button
+          type="button"
           onClick={onLogout}
-          className="rounded border border-yellow-400 px-3 py-2 text-sm font-semibold text-yellow-400 hover:bg-yellow-400 hover:text-black"
+          title="Logout"
+          aria-label="Logout"
+          className="inline-flex shrink-0 items-center justify-center rounded border border-[var(--primary)] p-2 text-sm font-semibold text-[var(--primary)] transition hover:bg-[var(--hover)]"
         >
-          Logout
+          <LogOut className="h-5 w-5" aria-hidden="true" />
         </button>
 
-        <img
-          src="/logo.png"
-          alt="Bertrandt"
-          className="h-10 w-auto object-contain sm:h-12 md:h-14"
-        />
+        {/* Crop the asset's transparent padding without stretching the wordmark. */}
+        <div className="relative h-10 w-28 shrink-0 overflow-hidden sm:w-36">
+          <img
+            src={Logo}
+            alt="Scalian"
+            className="absolute left-0 top-1/2 h-auto w-full -translate-y-1/2"
+          />
+        </div>
       </div>
     </header>
   )

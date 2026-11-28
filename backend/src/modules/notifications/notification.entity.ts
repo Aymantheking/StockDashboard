@@ -7,6 +7,8 @@ import {
 } from "typeorm"
 
 export enum NotificationType {
+  MeetingRoomChanged = "MeetingRoomChanged",
+  WorkspaceChanged = "WorkspaceChanged",
   PartRequestCreated = "PartRequestCreated",
   PartRequestApproved = "PartRequestApproved",
   PartRequestRejected = "PartRequestRejected",

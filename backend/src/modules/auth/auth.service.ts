@@ -24,8 +24,8 @@ export class AuthService {
   ) {}
 
   async register(input: RegisterInput) {
-    if (!input.email?.toLowerCase().endsWith("@bertrandt.com")) {
-      throw new BadRequestException("Email must end with @bertrandt.com")
+    if (!input.email?.toLowerCase().endsWith("@scalian.com")) {
+      throw new BadRequestException("Email must end with @scalian.com")
     }
 
     const user = await this.usersService.create({

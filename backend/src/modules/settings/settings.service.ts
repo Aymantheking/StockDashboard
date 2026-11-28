@@ -73,7 +73,7 @@ export class SettingsService implements OnModuleInit {
         INVENTORY_CATEGORIES_KEY,
         DEFAULT_INVENTORY_CATEGORIES
       ),
-      appName: "Bertrandt Inventory System",
+      appName: "Scalian Inventory System",
     }
   }
 

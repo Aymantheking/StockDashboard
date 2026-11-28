@@ -7,9 +7,11 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Req,
   UseGuards,
 } from "@nestjs/common"
 import { Roles } from "../../common/roles.decorator"
+import { AuthenticatedRequest } from "../../common/authenticated-request"
 import { RolesGuard } from "../../common/roles.guard"
 import { JwtAuthGuard } from "../auth/jwt-auth.guard"
 import { UserRole } from "../users/user.entity"
@@ -23,46 +25,47 @@ export class ReservationsController {
 
   @Roles(UserRole.Admin, UserRole.InventoryManager, UserRole.Viewer)
   @Get()
-  findAll() {
-    return this.reservationsService.findAll()
+  findAll(@Req() request: AuthenticatedRequest) {
+    return this.reservationsService.findAll(request.user)
   }
 
   @Roles(UserRole.Admin, UserRole.InventoryManager, UserRole.Viewer)
   @Get(":id")
-  findOne(@Param("id", ParseIntPipe) id: number) {
-    return this.reservationsService.findOne(id)
+  findOne(@Param("id", ParseIntPipe) id: number, @Req() request: AuthenticatedRequest) {
+    return this.reservationsService.findOne(id, request.user)
   }
 
-  @Roles(UserRole.Admin, UserRole.InventoryManager, UserRole.Collaborator)
+  @Roles(UserRole.Admin, UserRole.InventoryManager)
   @Post()
-  create(@Body() reservation: Omit<Reservation, "id">) {
-    return this.reservationsService.create(reservation)
+  create(@Body() reservation: Omit<Reservation, "id">, @Req() request: AuthenticatedRequest) {
+    return this.reservationsService.create(reservation, request.user)
   }
 
   @Roles(UserRole.Admin, UserRole.InventoryManager)
   @Put(":id")
   update(
     @Param("id", ParseIntPipe) id: number,
-    @Body() reservation: Partial<Omit<Reservation, "id">>
+    @Body() reservation: Partial<Omit<Reservation, "id">>,
+    @Req() request: AuthenticatedRequest
   ) {
-    return this.reservationsService.update(id, reservation)
+    return this.reservationsService.update(id, reservation, request.user)
   }
 
   @Roles(UserRole.Admin, UserRole.InventoryManager)
   @Put(":id/mark-borrowed")
-  markBorrowed(@Param("id", ParseIntPipe) id: number) {
-    return this.reservationsService.markBorrowed(id)
+  markBorrowed(@Param("id", ParseIntPipe) id: number, @Req() request: AuthenticatedRequest) {
+    return this.reservationsService.markBorrowed(id, request.user)
   }
 
   @Roles(UserRole.Admin, UserRole.InventoryManager)
   @Put(":id/return")
-  returnReservation(@Param("id", ParseIntPipe) id: number) {
-    return this.reservationsService.returnReservation(id)
+  returnReservation(@Param("id", ParseIntPipe) id: number, @Req() request: AuthenticatedRequest) {
+    return this.reservationsService.returnReservation(id, request.user)
   }
 
   @Roles(UserRole.Admin, UserRole.InventoryManager)
   @Delete(":id")
-  remove(@Param("id", ParseIntPipe) id: number) {
-    return this.reservationsService.remove(id)
+  remove(@Param("id", ParseIntPipe) id: number, @Req() request: AuthenticatedRequest) {
+    return this.reservationsService.remove(id, request.user)
   }
 }

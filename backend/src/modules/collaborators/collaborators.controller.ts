@@ -31,8 +31,8 @@ export class CollaboratorsController {
 
   @Roles(UserRole.Admin, UserRole.InventoryManager, UserRole.Viewer)
   @Get(":id")
-  findOne(@Param("id", ParseIntPipe) id: number) {
-    return this.collaboratorsService.findOne(id)
+  findOne(@Param("id", ParseIntPipe) id: number, @Req() request: AuthenticatedRequest) {
+    return this.collaboratorsService.findOneForUser(id, request.user)
   }
 
   @Roles(UserRole.Admin)
@@ -58,8 +58,8 @@ export class CollaboratorsController {
 
   @Roles(UserRole.Admin, UserRole.InventoryManager)
   @Get(":id/rating-history")
-  getRatingHistory(@Param("id", ParseIntPipe) id: number) {
-    return this.collaboratorsService.getRatingHistory(id)
+  getRatingHistory(@Param("id", ParseIntPipe) id: number, @Req() request: AuthenticatedRequest) {
+    return this.collaboratorsService.getRatingHistory(id, request.user)
   }
 
   @Roles(UserRole.Admin, UserRole.InventoryManager)
@@ -73,7 +73,8 @@ export class CollaboratorsController {
       id,
       Number(body.rating),
       body.reason || "Manual rating adjustment",
-      request.user.email
+      request.user.email,
+      request.user
     )
   }
 }

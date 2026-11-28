@@ -1,4 +1,6 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put } from "@nestjs/common"
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put, Req } from "@nestjs/common"
+import { AuthenticatedRequest } from "../../common/authenticated-request"
+import { inventoryDivisions } from "../../common/division-access"
 import { UseGuards } from "@nestjs/common"
 import { Roles } from "../../common/roles.decorator"
 import { RolesGuard } from "../../common/roles.guard"
@@ -13,33 +15,39 @@ export class PartsController {
   constructor(private readonly partsService: PartsService) {}
 
   @Get()
-  findAll() {
-    return this.partsService.findAll()
+  findAll(@Req() request: AuthenticatedRequest) {
+    return this.partsService.findAll(request.user)
+  }
+
+  @Get("divisions")
+  divisions() {
+    return inventoryDivisions
   }
 
   @Get(":id")
-  findOne(@Param("id", ParseIntPipe) id: number) {
-    return this.partsService.findOne(id)
+  findOne(@Param("id", ParseIntPipe) id: number, @Req() request: AuthenticatedRequest) {
+    return this.partsService.findOne(id, request.user)
   }
 
-  @Roles(UserRole.Admin)
+  @Roles(UserRole.Admin, UserRole.InventoryManager)
   @Post()
-  create(@Body() part: Omit<Part, "id">) {
-    return this.partsService.create(part)
+  create(@Body() part: Omit<Part, "id">, @Req() request: AuthenticatedRequest) {
+    return this.partsService.create(part, request.user)
   }
 
-  @Roles(UserRole.Admin)
+  @Roles(UserRole.Admin, UserRole.InventoryManager)
   @Put(":id")
   update(
     @Param("id", ParseIntPipe) id: number,
-    @Body() part: Partial<Omit<Part, "id">>
+    @Body() part: Partial<Omit<Part, "id">>,
+    @Req() request: AuthenticatedRequest
   ) {
-    return this.partsService.update(id, part)
+    return this.partsService.update(id, part, request.user)
   }
 
-  @Roles(UserRole.Admin)
+  @Roles(UserRole.Admin, UserRole.InventoryManager)
   @Delete(":id")
-  remove(@Param("id", ParseIntPipe) id: number) {
-    return this.partsService.remove(id)
+  remove(@Param("id", ParseIntPipe) id: number, @Req() request: AuthenticatedRequest) {
+    return this.partsService.remove(id, request.user)
   }
 }

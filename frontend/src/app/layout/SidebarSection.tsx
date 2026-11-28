@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ComponentType } from "react"
 import {
   BarChart3,
+  Building2,
+  Map,
+  Armchair,
   Boxes,
   CalendarCheck,
   ChevronDown,
@@ -29,6 +32,7 @@ export function SidebarSection({
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     Inventory: true,
     Contacts: true,
+    "Office Management": true,
   })
   const [hoveredSection, setHoveredSection] = useState<string | null>(null)
   const [submenuTop, setSubmenuTop] = useState(0)
@@ -64,6 +68,10 @@ export function SidebarSection({
     Purchase: ShoppingCart,
     Analytics: BarChart3,
     Settings,
+    "Office Map": Map,
+    "Workstation Assignments": Armchair,
+    "Meeting Room Reservations": CalendarCheck,
+    "My Workspace": Building2,
   }
   const sections = [
     {
@@ -76,6 +84,12 @@ export function SidebarSection({
       title: "Inventory",
       icon: Package,
       pages: ["Inventory", "Reservations", "Requests", "My Requests"],
+      collapsible: true,
+    },
+    {
+      title: "Office Management",
+      icon: Building2,
+      pages: ["Office Map", "Workstation Assignments", "Meeting Room Reservations", "My Workspace", "Workspace Requests"],
       collapsible: true,
     },
     {
@@ -134,8 +148,8 @@ export function SidebarSection({
                 title={isGrouped ? undefined : page}
                 aria-label={isGrouped ? section.title : page}
                 className={`relative flex h-11 w-full items-center justify-center rounded transition ${hasActiveChild
-                    ? "bg-yellow-400 text-black"
-                    : "text-gray-300 hover:bg-gray-800 hover:text-yellow-400"
+                    ? "border-l-4 border-[var(--teal)] bg-[var(--primary)] text-white"
+                    : "text-white/80 hover:bg-[var(--sidebar-hover)] hover:text-white"
                   }`}
               >
                 <SectionIcon className="h-5 w-5" />
@@ -175,8 +189,8 @@ export function SidebarSection({
                           setHoveredSection(null)
                         }}
                         className={`flex w-full items-center gap-3 rounded px-3 py-2 text-left text-sm transition ${activePage === childPage
-                            ? "bg-yellow-400 font-semibold text-black"
-                            : "hover:bg-gray-100"
+                            ? "bg-[var(--primary)] font-semibold text-white"
+                            : "hover:bg-[var(--hover)]"
                           }`}
                       >
                         <PageIcon className="h-4 w-4 shrink-0" />
@@ -218,8 +232,8 @@ export function SidebarSection({
                   key={page}
                   onClick={() => onNavigate(page)}
                   className={`flex w-full items-center gap-3 rounded px-3 py-3 text-left transition ${activePage === page
-                    ? "bg-yellow-400 font-semibold text-black"
-                    : "hover:bg-gray-800 hover:text-yellow-400"
+                    ? "border-l-4 border-[var(--teal)] bg-[var(--primary)] font-semibold text-white"
+                    : "hover:bg-[var(--sidebar-hover)] hover:text-white"
                     }`}
                 >
                   <PageIcon className="h-5 w-5 shrink-0" />
@@ -243,8 +257,8 @@ export function SidebarSection({
                 })
               }
               className={`flex w-full items-center justify-between rounded px-3 py-3 text-left transition ${hasActiveChild
-                ? "text-yellow-400"
-                : "hover:bg-gray-800 hover:text-yellow-400"
+                ? "text-[var(--teal)]"
+                : "hover:bg-[var(--sidebar-hover)] hover:text-white"
                 }`}
             >
               <span className="flex items-center gap-3 font-semibold">
@@ -269,8 +283,8 @@ export function SidebarSection({
                         key={page}
                         onClick={() => onNavigate(page)}
                         className={`flex w-full items-center gap-3 rounded px-3 py-2 text-left text-sm transition ${activePage === page
-                          ? "bg-yellow-400 font-semibold text-black"
-                          : "text-gray-300 hover:bg-gray-800 hover:text-yellow-400"
+                          ? "border-l-4 border-[var(--teal)] bg-[var(--primary)] font-semibold text-white"
+                          : "text-white/80 hover:bg-[var(--sidebar-hover)] hover:text-white"
                           }`}
                       >
                         <PageIcon className="h-5 w-5 shrink-0" />
@@ -304,8 +318,8 @@ function SidebarBadge({
     <span
       className={
         collapsed
-          ? "absolute right-0.5 top-0.5 min-w-4 rounded-full bg-yellow-400 px-1 py-0.5 text-center text-[10px] font-bold leading-none text-black"
-          : "ml-auto min-w-5 rounded-full bg-yellow-400 px-1.5 py-0.5 text-center text-xs font-bold text-black"
+          ? "absolute right-0.5 top-0.5 min-w-4 rounded-full bg-[var(--magenta)] px-1 py-0.5 text-center text-[10px] font-bold leading-none text-white"
+          : "ml-auto min-w-5 rounded-full bg-[var(--magenta)] px-1.5 py-0.5 text-center text-xs font-bold text-white"
       }
     >
       {count}

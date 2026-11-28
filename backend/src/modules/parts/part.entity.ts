@@ -1,5 +1,6 @@
 import {
   Column,
+  Check,
   CreateDateColumn,
   Entity,
   OneToMany,
@@ -7,8 +8,10 @@ import {
   UpdateDateColumn,
 } from "typeorm"
 import { Reservation } from "../reservations/reservation.entity"
+import { Division, inventoryDivisions } from "../../common/organization"
 
 @Entity("parts")
+@Check("CHK_parts_assigned_division", `"assignedDivision" IS NULL OR "assignedDivision" IN (${inventoryDivisions.map(value => `'${value}'`).join(", ")})`)
 export class Part {
   @PrimaryGeneratedColumn()
   id: number
@@ -18,6 +21,10 @@ export class Part {
 
   @Column()
   category: string
+
+  // null is the explicit shared ownership assignment.
+  @Column({ type: "varchar", nullable: true, default: null })
+  assignedDivision: Division | null
 
   @Column({ default: "" })
   manufacturer: string

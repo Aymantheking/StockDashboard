@@ -1,6 +1,8 @@
 import { Injectable } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
 import { Repository } from "typeorm"
+import { AuthenticatedUser } from "../../common/authenticated-request"
+import { canViewDivision, canViewPart } from "../../common/division-access"
 import {
   Collaborator,
   CollaboratorGroup,
@@ -29,8 +31,8 @@ export class AnalyticsService {
     private readonly settingsService: SettingsService
   ) {}
 
-  async getSummary() {
-    const [parts, collaborators, requests, purchases, lowStockThreshold] =
+  async getSummary(user: AuthenticatedUser) {
+    let [parts, collaborators, requests, purchases, lowStockThreshold] =
       await Promise.all([
         this.partsRepository.find(),
         this.collaboratorsRepository.find(),
@@ -38,6 +40,11 @@ export class AnalyticsService {
         this.purchasesRepository.find(),
         this.settingsService.getLowStockThreshold(),
       ])
+
+    parts = parts.filter(part => canViewPart(part, user))
+    collaborators = collaborators.filter(collaborator => canViewDivision(collaborator.division, user))
+    requests = requests.filter(request => canViewDivision(request.collaborator?.division, user) && canViewPart(request.part, user))
+    purchases = purchases.filter(purchase => canViewDivision(purchase.division, user))
 
     const lowStockItems = parts.filter(
       (part) =>

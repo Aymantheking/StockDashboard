@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   OnModuleInit,
@@ -7,6 +8,7 @@ import {
 import { InjectRepository } from "@nestjs/typeorm"
 import { Repository } from "typeorm"
 import { AuthenticatedUser } from "../../common/authenticated-request"
+import { canViewDivision } from "../../common/division-access"
 import { UserRole } from "../users/user.entity"
 import {
   Collaborator,
@@ -20,6 +22,9 @@ type CollaboratorInput = Omit<
   "id" | "createdAt" | "updatedAt" | "reservations"
 >
 
+const LEGACY_EMAIL_DOMAIN = "@bertrandt.com"
+const SCALIAN_EMAIL_DOMAIN = "@scalian.com"
+
 @Injectable()
 export class CollaboratorsService implements OnModuleInit {
   constructor(
@@ -30,6 +35,7 @@ export class CollaboratorsService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    await this.migrateLegacyEmailDomains()
     const count = await this.collaboratorsRepository.count()
 
     if (count > 0) {
@@ -39,28 +45,28 @@ export class CollaboratorsService implements OnModuleInit {
     await this.collaboratorsRepository.save([
       this.collaboratorsRepository.create({
         name: "Ayman Douah",
-        email: "ayman.douah@bertrandt.com",
+        email: "ayman.douah@scalian.com",
         division: Division.Admin,
         group: CollaboratorGroup.Group1,
         role: "Inventory Manager",
       }),
       this.collaboratorsRepository.create({
         name: "Ahmed B.",
-        email: "ahmed.b@bertrandt.com",
+        email: "ahmed.b@scalian.com",
         division: Division.Division1,
         group: CollaboratorGroup.Group2,
         role: "Embedded Engineer",
       }),
       this.collaboratorsRepository.create({
         name: "Sara M.",
-        email: "sara.m@bertrandt.com",
+        email: "sara.m@scalian.com",
         division: Division.Division2,
         group: CollaboratorGroup.Group3,
         role: "Validation Engineer",
       }),
       this.collaboratorsRepository.create({
         name: "Youssef A.",
-        email: "youssef.a@bertrandt.com",
+        email: "youssef.a@scalian.com",
         division: Division.Division3,
         group: CollaboratorGroup.Group4,
         role: "Hardware Technician",
@@ -68,21 +74,41 @@ export class CollaboratorsService implements OnModuleInit {
     ])
   }
 
+  private async migrateLegacyEmailDomains() {
+    const collaborators = await this.collaboratorsRepository.find()
+    const legacyCollaborators = collaborators.filter((collaborator) =>
+      collaborator.email.toLowerCase().endsWith(LEGACY_EMAIL_DOMAIN)
+    )
+
+    await Promise.all(
+      legacyCollaborators.map((collaborator) => {
+        const localPart = collaborator.email.slice(
+          0,
+          -LEGACY_EMAIL_DOMAIN.length
+        )
+        return this.collaboratorsRepository.save({
+          ...collaborator,
+          email: `${localPart}${SCALIAN_EMAIL_DOMAIN}`,
+        })
+      })
+    )
+  }
+
   findAll() {
     return this.collaboratorsRepository.find({ order: { id: "ASC" } })
   }
 
   async findAllForUser(user: AuthenticatedUser) {
-    if (user.role === UserRole.InventoryManager) {
-      return this.collaboratorsRepository.find({
-        where: {
-          division: (user.managedDivision || user.division) as Division,
-        },
-        order: { id: "ASC" },
-      })
-    }
+    const collaborators = await this.findAll()
+    return collaborators.filter(collaborator => canViewDivision(collaborator.division, user))
+  }
 
-    return this.findAll()
+  async findOneForUser(id: number, user: AuthenticatedUser) {
+    const collaborator = await this.findOne(id)
+    if (!canViewDivision(collaborator.division, user)) {
+      throw new ForbiddenException("Collaborator is outside your division")
+    }
+    return collaborator
   }
 
   async findOne(id: number) {
@@ -119,7 +145,8 @@ export class CollaboratorsService implements OnModuleInit {
     return { deleted: true }
   }
 
-  getRatingHistory(collaboratorId: number) {
+  async getRatingHistory(collaboratorId: number, user: AuthenticatedUser) {
+    await this.findOneForUser(collaboratorId, user)
     return this.ratingHistoryRepository.find({
       where: { collaboratorId },
       order: { createdAt: "DESC" },
@@ -130,13 +157,14 @@ export class CollaboratorsService implements OnModuleInit {
     collaboratorId: number,
     newRating: number,
     reason: string,
-    changedBy: string
+    changedBy: string,
+    user: AuthenticatedUser
   ) {
     if (newRating < 1 || newRating > 5) {
       throw new BadRequestException("rating must be between 1 and 5")
     }
 
-    const collaborator = await this.findOne(collaboratorId)
+    const collaborator = await this.findOneForUser(collaboratorId, user)
     const previousRating = collaborator.rating || 5
     collaborator.rating = Math.max(1, Math.min(5, newRating))
     await this.collaboratorsRepository.save(collaborator)

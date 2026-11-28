@@ -1,0 +1,32 @@
+{
+  "desktop": {
+    "width": 1440,
+    "height": 1100
+  },
+  "mobile": {
+    "viewport": 390,
+    "body": 390,
+    "columns": "254px",
+    "sidebar": "flex",
+    "profileWidth": 390
+  },
+  "checks": [
+    "room geometry and identities",
+    "workstation keyboard selection",
+    "authorized occupant detail",
+    "zoom/reset/clear",
+    "redundant profile removal",
+    "My Workspace request form without profile card",
+    "linked and unlinked request guards",
+    "employee profile equipment retained",
+    "all three calendars have 28 slots",
+    "consecutive meeting selection and duration",
+    "workspace request table and details",
+    "employee administration responsible-manager control",
+    "meeting calendar integration",
+    "responsive document width",
+    "no runtime exceptions",
+    "Admin workspace approval through shared confirmation"
+  ],
+  "database": "Disposable QA database removed on completion"
+}

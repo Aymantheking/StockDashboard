@@ -35,6 +35,10 @@ import { PrioritySelector } from "../purchases/PrioritySelector"
 import type { PurchasePriority } from "../purchases/purchasesTypes"
 import { MissingItemRequestModal } from "../requests/requestWorkflowPages"
 import type { Part } from "./inventoryTypes"
+import type { AuthUser } from "../auth/authTypes"
+import type { InventoryDivision } from "../../shared/types/organization"
+
+const sharedDivisionLabel = "All Divisions (Shared)"
 
 export type InventoryPageProps = {
   parts: Part[]
@@ -45,6 +49,7 @@ export type InventoryPageProps = {
   reloadPurchases: () => Promise<void>
   setPartsError: React.Dispatch<React.SetStateAction<string | null>>
   canManageParts: boolean
+  currentUser: AuthUser
   canBuyParts: boolean
   canRequestParts: boolean
   reloadRequests: () => Promise<void>
@@ -58,6 +63,7 @@ const emptyPart: Part = {
   id: 0,
   name: "",
   category: "",
+  assignedDivision: null,
   manufacturer: "",
   reference: "",
   quantity: 1,
@@ -123,6 +129,7 @@ export function InventoryPage({
   reloadPurchases,
   setPartsError,
   canManageParts,
+  currentUser,
   canBuyParts,
   canRequestParts,
   reloadRequests,
@@ -132,6 +139,24 @@ export function InventoryPage({
   inventoryCategories,
 }: InventoryPageProps) {
   const [search, setSearch] = useState("")
+  const [divisions, setDivisions] = useState<InventoryDivision[]>([])
+  const [divisionsError, setDivisionsError] = useState<string | null>(null)
+  const [divisionFilter, setDivisionFilter] = useState("")
+  const isAdmin = currentUser.role === "Admin"
+  const managedDivision = currentUser.managedDivision || currentUser.division
+  const visibleDivisions = divisions.filter(division => isAdmin || division === managedDivision)
+  const canEditPart = (part: Part) => isAdmin ||
+    (canManageParts && part.assignedDivision !== null && part.assignedDivision === managedDivision)
+
+  useEffect(() => {
+    let active = true
+    inventoryApi.divisions().then(values => {
+      if (active) setDivisions(values)
+    }).catch(() => {
+      if (active) setDivisionsError("Failed to load division options. Reopen Inventory to retry.")
+    })
+    return () => { active = false }
+  }, [])
   const [advancedFilters, setAdvancedFilters] = useState<FilterCondition[]>([])
   const [advancedMatchMode, setAdvancedMatchMode] =
     useState<FilterMatchMode>("all")
@@ -149,6 +174,7 @@ export function InventoryPage({
   const inventoryFilterFields: FilterField<Part>[] = [
     { key: "name", label: "Name", type: "text", getValue: (part) => part.name },
     { key: "category", label: "Category", type: "text", getValue: (part) => part.category },
+    { key: "assignedDivision", label: "Division", type: "select", options: [sharedDivisionLabel, ...visibleDivisions], getValue: (part) => part.assignedDivision ?? sharedDivisionLabel },
     { key: "manufacturer", label: "Manufacturer", type: "text", getValue: (part) => part.manufacturer },
     { key: "reference", label: "Reference", type: "text", getValue: (part) => part.reference },
     { key: "location", label: "Location", type: "text", getValue: (part) => part.location },
@@ -161,7 +187,9 @@ export function InventoryPage({
   ]
   const filteredParts = useMemo(() => {
     const query = search.trim().toLowerCase()
-    const searchedParts = parts.filter(
+    const divisionParts = parts.filter(part => !divisionFilter ||
+      (divisionFilter === "shared" ? part.assignedDivision === null : part.assignedDivision === divisionFilter))
+    const searchedParts = divisionParts.filter(
       (part) =>
         !query ||
         [part.name, part.category, part.manufacturer, part.reference, part.location]
@@ -177,14 +205,14 @@ export function InventoryPage({
     ).sort((first, second) =>
       first.name.localeCompare(second.name, undefined, { sensitivity: "base" })
     )
-  }, [parts, search, advancedFilters, advancedMatchMode])
+  }, [parts, search, divisionFilter, advancedFilters, advancedMatchMode])
   const paginatedParts = getPageItems(filteredParts, page)
   const partSelection = usePageSelection(paginatedParts.items, page)
   const selectedParts = paginatedParts.items.filter((part) =>
     partSelection.selectedIds.has(part.id)
   )
 
-  useEffect(() => setPage(1), [search, advancedFilters, advancedMatchMode])
+  useEffect(() => setPage(1), [search, divisionFilter, advancedFilters, advancedMatchMode])
 
   async function savePart(part: Part) {
     const { id, ...input } = part
@@ -231,7 +259,7 @@ export function InventoryPage({
     try {
       setPartsError(null)
       await Promise.all(
-        selectedParts.map((part) => inventoryApi.remove(part.id))
+        selectedParts.filter(canEditPart).map((part) => inventoryApi.remove(part.id))
       )
       await Promise.all([reloadParts(), reloadAnalytics()])
       partSelection.clear()
@@ -380,7 +408,8 @@ export function InventoryPage({
             {partsError}
           </div>
         )}
-        <div className="mb-6 flex w-full items-center gap-2 sm:w-auto">
+        {divisionsError && <p role="alert" className="mb-4 text-sm text-red-700">{divisionsError}</p>}
+        <div className="mb-6 flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <input
             type="search"
             value={search}
@@ -388,6 +417,16 @@ export function InventoryPage({
             placeholder="Search name, reference, category, manufacturer..."
             className="min-w-0 flex-1 rounded border border-gray-300 px-4 py-2 sm:w-[420px] sm:flex-none"
           />
+          <select
+            aria-label="Filter inventory by division"
+            value={divisionFilter}
+            onChange={(event) => setDivisionFilter(event.target.value)}
+            className="max-w-full rounded border border-gray-300 px-4 py-2 text-sm"
+          >
+            <option value="">All accessible divisions</option>
+            <option value="shared">{sharedDivisionLabel}</option>
+            {visibleDivisions.map(division => <option key={division}>{division}</option>)}
+          </select>
           <FilterPanel
             fields={inventoryFilterFields}
             conditions={advancedFilters}
@@ -411,14 +450,16 @@ export function InventoryPage({
           {canManageParts && (
             <button
               onClick={() => setIsBulkDeleteOpen(true)}
-              className="rounded bg-red-600 px-3 py-2 text-sm font-semibold text-white"
+              disabled={selectedParts.length === 0 || selectedParts.some(part => !canEditPart(part))}
+              title="Managers can delete only inventory owned by their division"
+              className="rounded bg-red-600 px-3 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               Delete selected
             </button>
           )}
         </BulkActionBar>
 
-        <table className="w-full min-w-[1180px]">
+        <table className="w-full min-w-[1300px]">
           <thead>
             <tr className="border-b bg-gray-100 text-xs uppercase text-gray-600">
               <SelectionHeader
@@ -427,6 +468,7 @@ export function InventoryPage({
               />
               <th className="px-3 py-3 text-left">Part</th>
               <th className="px-3 py-3 text-left">Category</th>
+              <th className="px-3 py-3 text-left">Division</th>
               <th className="px-3 py-3 text-left">Reference</th>
               <th className="px-3 py-3 text-left">Manufacturer</th>
               <th className="px-3 py-3 text-center">Total</th>
@@ -457,6 +499,11 @@ export function InventoryPage({
                   />
                   <td className="px-3 py-3 font-semibold">{part.name}</td>
                   <td className="px-3 py-3">{part.category || "N/A"}</td>
+                  <td className="px-3 py-3">
+                    <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${part.assignedDivision === null ? "bg-teal-100 text-teal-800" : "bg-[var(--hover)] text-[var(--primary)]"}`}>
+                      {part.assignedDivision ?? sharedDivisionLabel}
+                    </span>
+                  </td>
                   <td className="px-3 py-3">{part.reference || "N/A"}</td>
                   <td className="px-3 py-3">{part.manufacturer || "N/A"}</td>
                   <td className="px-3 py-3 text-center">{part.totalQuantity}</td>
@@ -497,19 +544,13 @@ export function InventoryPage({
                           tone="yellow"
                         />
                       )}
-                      {canManageParts && (
+                      {canEditPart(part) && (
                         <>
                           <IconButton
                             icon={<Pencil className="h-4 w-4" />}
                             label="Edit part"
                             onClick={() => setEditingPart(part)}
                             tone="blue"
-                          />
-                          <IconButton
-                            icon={<Eye className="h-4 w-4" />}
-                            label="View part details"
-                            onClick={() => setViewingPart(part)}
-                            tone="neutral"
                           />
                           <IconButton
                             icon={<Trash2 className="h-4 w-4" />}
@@ -519,6 +560,12 @@ export function InventoryPage({
                           />
                         </>
                       )}
+                      <IconButton
+                        icon={<Eye className="h-4 w-4" />}
+                        label="View part details"
+                        onClick={() => setViewingPart(part)}
+                        tone="neutral"
+                      />
                     </div>
                   </td>
                 </tr>
@@ -541,6 +588,8 @@ export function InventoryPage({
           part={editingPart}
           stockLocations={stockLocations}
           inventoryCategories={inventoryCategories}
+          divisions={visibleDivisions}
+          canManageShared={isAdmin}
           onClose={() => setEditingPart(null)}
           onSave={savePart}
         />
@@ -615,16 +664,23 @@ function PartModal({
   part,
   stockLocations,
   inventoryCategories,
+  divisions,
+  canManageShared,
   onClose,
   onSave,
 }: {
   part: Part
   stockLocations: string[]
   inventoryCategories: string[]
+  divisions: InventoryDivision[]
+  canManageShared: boolean
   onClose: () => void
   onSave: (part: Part) => string | null | void | Promise<string | null | void>
 }) {
   const [form, setForm] = useState(part)
+  const [assignedDivision, setAssignedDivision] = useState(
+    part.id ? part.assignedDivision ?? "shared" : ""
+  )
   const [imageError, setImageError] = useState("")
   const [submitError, setSubmitError] = useState("")
   const [isSaving, setIsSaving] = useState(false)
@@ -684,13 +740,14 @@ function PartModal({
 
   async function submit() {
     setSubmitError("")
-    if (imageError) {
+    if (imageError || !assignedDivision) {
       return
     }
 
     setIsSaving(true)
     const error = await onSave({
       ...form,
+      assignedDivision: assignedDivision === "shared" ? null : assignedDivision as InventoryDivision,
       quantity: form.availableQuantity,
       totalQuantity: calculatedTotal,
     })
@@ -706,6 +763,19 @@ function PartModal({
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-6 shadow-lg">
         <h3 className="mb-6 text-2xl font-bold">{part.id ? "Edit Part" : "Add Part"}</h3>
         <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block sm:col-span-2">
+            <span className="mb-1 block text-sm font-semibold text-gray-700">Assigned Division *</span>
+            <select
+              required
+              value={assignedDivision}
+              onChange={(event) => setAssignedDivision(event.target.value)}
+              className="w-full rounded border px-4 py-2"
+            >
+              <option value="" disabled>Select assigned division</option>
+              <option value="shared" disabled={!canManageShared}>{sharedDivisionLabel}{!canManageShared ? " — Admin only" : ""}</option>
+              {divisions.map(division => <option key={division}>{division}</option>)}
+            </select>
+          </label>
           <label className="block">
             <span className="mb-1 block text-sm font-semibold text-gray-700">Part name</span>
             <input
@@ -854,7 +924,7 @@ function PartModal({
           <button onClick={onClose} className="rounded border px-4 py-2">Cancel</button>
           <button
             onClick={submit}
-            disabled={!form.name.trim() || !form.category.trim() || Boolean(imageError) || isSaving}
+            disabled={!form.name.trim() || !form.category.trim() || !assignedDivision || Boolean(imageError) || isSaving}
             className="rounded bg-yellow-400 px-4 py-2 font-semibold disabled:opacity-50"
           >
             {isSaving ? "Saving..." : "Save"}
@@ -881,6 +951,7 @@ function PartDetailsModal({
     part.damagedQuantity
   const rows = [
     ["Category", part.category || "N/A"],
+    ["Assigned Division", part.assignedDivision ?? sharedDivisionLabel],
     ["Reference", part.reference || "N/A"],
     ["Manufacturer", part.manufacturer || "N/A"],
     ["Calculated total", calculatedTotal],

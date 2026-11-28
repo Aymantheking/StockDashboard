@@ -1,7 +1,8 @@
 import { Injectable, NotFoundException } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
-import { Repository } from "typeorm"
+import { In, Repository } from "typeorm"
 import { AuthenticatedUser } from "../../common/authenticated-request"
+import { canViewDivision, canViewPart } from "../../common/division-access"
 import { Collaborator, Division } from "../collaborators/collaborator.entity"
 import { MissingItemRequest } from "../missing-item-requests/missing-item-request.entity"
 import { Purchase, PurchaseStatus } from "../purchases/purchase.entity"
@@ -44,9 +45,40 @@ export class NotificationsService {
   ) {}
 
   async findAll(user: AuthenticatedUser) {
-    return this.notificationsRepository.find({
+    const notifications = await this.notificationsRepository.find({
       where: { recipientUserId: user.id },
       order: { isRead: "ASC", createdAt: "DESC" },
+    })
+    if (user.role === UserRole.Admin) return notifications
+
+    // Recipients may have changed division or role since delivery. Check the
+    // current record as well as recipient ownership before returning messages.
+    const partIds = notifications.filter(item => ["PartRequests", "MyPartRequests"].includes(item.targetSection || "")).map(item => item.targetId!)
+    const missingIds = notifications.filter(item => ["MissingItemRequests", "MyMissingItemRequests"].includes(item.targetSection || "")).map(item => item.targetId!)
+    const purchaseIds = notifications.filter(item => item.targetPage === "Purchase").map(item => item.targetId!)
+    const [partRequests, missingRequests, purchases] = await Promise.all([
+      partIds.length ? this.partRequestsRepository.find({ where: { id: In(partIds) }, relations: { collaborator: true, part: true } }) : [],
+      missingIds.length ? this.missingItemRequestsRepository.find({ where: { id: In(missingIds) }, relations: { collaborator: true } }) : [],
+      purchaseIds.length ? this.purchasesRepository.find({ where: { id: In(purchaseIds) } }) : [],
+    ])
+    const canViewRequest = (request: PartRequest | MissingItemRequest | undefined) => Boolean(request && (
+      user.role === UserRole.InventoryManager
+        ? canViewDivision(request.collaborator?.division, user)
+        : request.collaborator?.email === user.email
+    ))
+    return notifications.filter(item => {
+      if (["PartRequests", "MyPartRequests"].includes(item.targetSection || "")) {
+        const request = partRequests.find(request => request.id === item.targetId)
+        return canViewRequest(request) && Boolean(request && canViewPart(request.part, user))
+      }
+      if (["MissingItemRequests", "MyMissingItemRequests"].includes(item.targetSection || "")) {
+        return canViewRequest(missingRequests.find(request => request.id === item.targetId))
+      }
+      if (item.targetPage === "Purchase") {
+        const purchase = purchases.find(purchase => purchase.id === item.targetId)
+        return user.role === UserRole.InventoryManager && Boolean(purchase && canViewDivision(purchase.division, user))
+      }
+      return item.type !== NotificationType.UserVerificationPending
     })
   }
 
@@ -274,14 +306,13 @@ export class NotificationsService {
           }),
         ])
     } else if (user.role === UserRole.InventoryManager) {
-      const managedDivision = user.managedDivision || user.division
       ;[partRequests, missingRequests] = await Promise.all([
         this.partRequestsRepository.find({
           where: [
             { status: RequestStatus.Pending },
             { status: RequestStatus.ReturnPending },
           ],
-          relations: { collaborator: true },
+          relations: { collaborator: true, part: true },
         }),
         this.missingItemRequestsRepository.find({
           where: { status: RequestStatus.Pending },
@@ -289,10 +320,10 @@ export class NotificationsService {
         }),
       ])
       partRequests = partRequests.filter(
-        (request) => request.collaborator?.division === managedDivision
+        (request) => canViewDivision(request.collaborator?.division, user) && canViewPart(request.part, user)
       )
       missingRequests = missingRequests.filter(
-        (request) => request.collaborator?.division === managedDivision
+        (request) => canViewDivision(request.collaborator?.division, user)
       )
     }
 

@@ -10,3 +10,5 @@ export type CollaboratorGroup =
   | "Group 2"
   | "Group 3"
   | "Group 4"
+
+export type InventoryDivision = Exclude<Division, "Admin">

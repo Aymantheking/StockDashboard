@@ -1,9 +1,13 @@
 import type { Part } from "../../shared/types/domain"
+import type { InventoryDivision } from "../../shared/types/organization"
 import { apiClient } from "./client"
 
 export type PartInput = Omit<Part, "id">
 
 export const inventoryApi = {
+  async divisions() {
+    return (await apiClient.get<InventoryDivision[]>("/parts/divisions")).data
+  },
   async list() {
     return (await apiClient.get<Part[]>("/parts")).data
   },

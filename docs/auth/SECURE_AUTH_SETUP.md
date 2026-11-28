@@ -49,10 +49,10 @@ Keep a new installation inaccessible to end users until first-Admin initializati
 has completed; public registration must not race initial provisioning.
 
 For a new installation, first provision its database schema using the existing
-deployment procedure against a new empty database. The current app still has
-schema synchronization/startup migrations and other non-auth initialization;
-DB-001 and related database findings are deferred. Do not point a development
-startup at valuable data or treat this phase as a schema repair. The Admin
+[migration-first procedure](../database/PHASE_2B_MIGRATIONS.md) against a new empty
+database. Phase 2B provides legacy table initialization and workspace repair;
+synchronization defaults off and is disabled in production. Other non-auth startup
+initialization remains. Do not point development at valuable data. The Admin
 command below requires the `users` table to exist and never runs migrations,
 schema synchronization or other application startup hooks.
 
@@ -108,8 +108,8 @@ before running it. Remove bootstrap variables afterward. Normal service startup
 does not receive/use them. Do not delete volumes, automatically rotate secrets,
 or run this command against existing users as an upgrade step. Docker daemon
 validation is environment-dependent; local Node checks do not establish Linux
-container runtime compatibility. Existing Compose DB exposure, TLS, rate limiting
-and schema synchronization defaults remain separate deferred findings.
+container runtime compatibility. Existing Compose DB exposure, TLS and rate
+limiting remain deferred. Phase 2B disables production schema synchronization.
 
 ## Existing installation upgrade and previously seeded accounts
 

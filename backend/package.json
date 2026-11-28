@@ -6,6 +6,7 @@
     "build": "tsc -p tsconfig.build.json",
     "test": "npm run build && node --test test/*.test.cjs",
     "migration:run": "typeorm-ts-node-commonjs migration:run -d src/database/data-source.ts",
+    "migration:run:production": "typeorm migration:run -d dist/database/data-source.js",
     "start": "node dist/main.js",
     "start:dev": "ts-node -r tsconfig-paths/register src/main.ts",
     "admin:init": "node dist/commands/initialize-admin.js"

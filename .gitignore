@@ -41,3 +41,7 @@ Desktop.ini
 artifacts/office-ui/runtime.json
 artifacts/office-ui/failed.png
 artifacts/office-ui/tmp/
+
+# Generated authentication QA evidence stays local (reports/scripts remain tracked).
+/artifacts/auth-security/
+/artifacts/generated/

@@ -1,3 +1,4 @@
+import { inventoryTransaction } from "../../common/inventory-transaction"
 import {
   BadRequestException,
   ForbiddenException,
@@ -26,6 +27,16 @@ const SCALIAN_EMAIL_DOMAIN = "@scalian.com"
 
 @Injectable()
 export class CollaboratorsService implements OnModuleInit {
+  private inInventoryTransaction = false
+
+  private transaction<T>(work: (service: CollaboratorsService) => Promise<T>): Promise<T> {
+    return inventoryTransaction(this.collaboratorsRepository.manager, async manager => {
+      const service = new CollaboratorsService(manager.getRepository(Collaborator), manager.getRepository(RatingHistory))
+      service.inInventoryTransaction = true
+      return work(service)
+    })
+  }
+
   constructor(
     @InjectRepository(Collaborator)
     private readonly collaboratorsRepository: Repository<Collaborator>,
@@ -33,7 +44,8 @@ export class CollaboratorsService implements OnModuleInit {
     private readonly ratingHistoryRepository: Repository<RatingHistory>
   ) {}
 
-  async onModuleInit() {
+  async onModuleInit(): Promise<void> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.onModuleInit())
     await this.migrateLegacyEmailDomains()
     const count = await this.collaboratorsRepository.count()
 
@@ -122,14 +134,16 @@ export class CollaboratorsService implements OnModuleInit {
     return collaborator
   }
 
-  async create(input: CollaboratorInput) {
+  async create(input: CollaboratorInput): Promise<Collaborator> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.create(input))
     this.validateCollaboratorInput(input)
 
     const collaborator = this.collaboratorsRepository.create(input)
     return this.collaboratorsRepository.save(collaborator)
   }
 
-  async update(id: number, input: Partial<CollaboratorInput>) {
+  async update(id: number, input: Partial<CollaboratorInput>): Promise<Collaborator> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.update(id, input))
     const collaborator = await this.findOne(id)
     const updatedCollaborator = { ...collaborator, ...input }
 
@@ -138,7 +152,8 @@ export class CollaboratorsService implements OnModuleInit {
     return this.collaboratorsRepository.save(updatedCollaborator)
   }
 
-  async remove(id: number) {
+  async remove(id: number): Promise<{ deleted: boolean }> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.remove(id))
     const collaborator = await this.findOne(id)
     await this.collaboratorsRepository.remove(collaborator)
     return { deleted: true }
@@ -158,7 +173,8 @@ export class CollaboratorsService implements OnModuleInit {
     reason: string,
     changedBy: string,
     user: AuthenticatedUser
-  ) {
+  ): Promise<Collaborator> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.adjustRating(collaboratorId, newRating, reason, changedBy, user))
     if (newRating < 1 || newRating > 5) {
       throw new BadRequestException("rating must be between 1 and 5")
     }

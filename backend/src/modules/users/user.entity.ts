@@ -8,7 +8,7 @@ import {
 import {
   CollaboratorGroup,
   Division,
-} from "../collaborators/collaborator.entity"
+} from "../../common/organization"
 
 export enum UserRole {
   Admin = "Admin",

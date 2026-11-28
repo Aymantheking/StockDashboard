@@ -1,3 +1,4 @@
+import { inventoryTransaction } from "../../common/inventory-transaction"
 import {
   BadRequestException,
   ForbiddenException,
@@ -47,6 +48,16 @@ type ConfirmReturnInput = {
 
 @Injectable()
 export class RequestsService {
+  private inInventoryTransaction = false
+
+  private transaction<T>(work: (service: RequestsService) => Promise<T>): Promise<T> {
+    return inventoryTransaction(this.requestsRepository.manager, async manager => {
+      const service = new RequestsService(manager.getRepository(PartRequest), manager.getRepository(Part), manager.getRepository(Collaborator), manager.getRepository(RatingHistory), this.notificationsService.withManager(manager), this.settingsService.withManager(manager))
+      service.inInventoryTransaction = true
+      return work(service)
+    })
+  }
+
   constructor(
     @InjectRepository(PartRequest)
     private readonly requestsRepository: Repository<PartRequest>,
@@ -73,7 +84,8 @@ export class RequestsService {
     return requests.filter((request) => this.isInManagedDivision(request, user) && canViewPart(request.part, user))
   }
 
-  async findMyRequests(user: AuthenticatedUser) {
+  async findMyRequests(user: AuthenticatedUser): Promise<(Omit<PartRequest, "part"> & { part?: Part })[]> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.findMyRequests(user))
     const collaborator = await this.findOrCreateCollaboratorForUser(user)
 
     const requests = await this.requestsRepository.find({
@@ -84,7 +96,8 @@ export class RequestsService {
     return requests.map(request => canViewPart(request.part, user) ? request : { ...request, part: undefined })
   }
 
-  async create(input: CreateRequestInput, user: AuthenticatedUser) {
+  async create(input: CreateRequestInput, user: AuthenticatedUser): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.create(input, user))
     this.validateCreateInput(input)
 
     const collaborator = await this.resolveCollaborator(input, user)
@@ -129,7 +142,8 @@ export class RequestsService {
     return savedRequest
   }
 
-  async approve(id: number, managerComment = "", user: AuthenticatedUser) {
+  async approve(id: number, managerComment = "", user: AuthenticatedUser): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.approve(id, managerComment, user))
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
 
@@ -176,7 +190,8 @@ export class RequestsService {
     return savedRequest
   }
 
-  async reject(id: number, managerComment = "", user: AuthenticatedUser) {
+  async reject(id: number, managerComment = "", user: AuthenticatedUser): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.reject(id, managerComment, user))
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
 
@@ -203,7 +218,8 @@ export class RequestsService {
     return savedRequest
   }
 
-  async returnRequest(id: number, managerComment = "", user: AuthenticatedUser) {
+  async returnRequest(id: number, managerComment = "", user: AuthenticatedUser): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.returnRequest(id, managerComment, user))
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
 
@@ -258,7 +274,8 @@ export class RequestsService {
     id: number,
     input: DeclareReturnInput,
     user: AuthenticatedUser
-  ) {
+  ): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.declareReturn(id, input, user))
     const request = await this.findOne(id)
     assertCanViewPart(request.part, user)
 
@@ -311,7 +328,8 @@ export class RequestsService {
     id: number,
     input: ConfirmReturnInput,
     user: AuthenticatedUser
-  ) {
+  ): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.confirmReturn(id, input, user))
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
 
@@ -366,7 +384,8 @@ export class RequestsService {
     return savedRequest
   }
 
-  async markDamaged(id: number, managerComment = "", user: AuthenticatedUser) {
+  async markDamaged(id: number, managerComment = "", user: AuthenticatedUser): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.markDamaged(id, managerComment, user))
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
 
@@ -670,7 +689,7 @@ export class RequestsService {
 
     if (nextRating !== previousRating) {
       collaborator.rating = nextRating
-      await this.collaboratorsRepository.save(collaborator)
+      await this.collaboratorsRepository.update(collaborator.id, { rating: nextRating })
     }
 
     await this.ratingHistoryRepository.save({

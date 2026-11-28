@@ -1,3 +1,4 @@
+import { inventoryTransaction } from "../../common/inventory-transaction"
 import {
   BadRequestException,
   ForbiddenException,
@@ -37,6 +38,16 @@ type PurchaseInput = {
 
 @Injectable()
 export class PurchasesService {
+  private inInventoryTransaction = false
+
+  private transaction<T>(work: (service: PurchasesService) => Promise<T>): Promise<T> {
+    return inventoryTransaction(this.purchasesRepository.manager, async manager => {
+      const service = new PurchasesService(manager.getRepository(Purchase), manager.getRepository(Part), manager.getRepository(User), this.notificationsService.withManager(manager), manager.getRepository(MissingItemRequest))
+      service.inInventoryTransaction = true
+      return work(service)
+    })
+  }
+
   constructor(
     @InjectRepository(Purchase)
     private readonly purchasesRepository: Repository<Purchase>,
@@ -71,7 +82,8 @@ export class PurchasesService {
     return purchase
   }
 
-  async create(input: PurchaseInput, user: AuthenticatedUser) {
+  async create(input: PurchaseInput, user: AuthenticatedUser): Promise<Purchase> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.create(input, user))
     this.validateInput(input)
     const itemName = input.itemName.trim()
     const reference = input.reference?.trim() || ""
@@ -185,7 +197,8 @@ export class PurchasesService {
     return savedPurchase
   }
 
-  async update(id: number, input: Partial<PurchaseInput>, user: AuthenticatedUser) {
+  async update(id: number, input: Partial<PurchaseInput>, user: AuthenticatedUser): Promise<Purchase> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.update(id, input, user))
     const purchase = await this.findOne(id, user)
     this.assertCanUpdatePurchase(purchase, input, user)
     const safeInput = this.getDefinedPurchaseInput(input)
@@ -210,7 +223,8 @@ export class PurchasesService {
     return this.purchasesRepository.save(updatedPurchase)
   }
 
-  async markOrdered(id: number, input: Partial<PurchaseInput>, user: AuthenticatedUser) {
+  async markOrdered(id: number, input: Partial<PurchaseInput>, user: AuthenticatedUser): Promise<Purchase> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.markOrdered(id, input, user))
     const currentPurchase = await this.findOne(id, user)
     if (currentPurchase.status === PurchaseStatus.Pending) {
       const requester = await this.usersRepository.findOne({
@@ -234,7 +248,8 @@ export class PurchasesService {
     return savedPurchase
   }
 
-  async approve(id: number, input: Partial<PurchaseInput>, user: AuthenticatedUser) {
+  async approve(id: number, input: Partial<PurchaseInput>, user: AuthenticatedUser): Promise<Purchase> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.approve(id, input, user))
     const currentPurchase = await this.findOne(id, user)
     this.assertStatus(currentPurchase, PurchaseStatus.Pending, "approve")
     if (currentPurchase.requestedById === user.id) {
@@ -260,7 +275,8 @@ export class PurchasesService {
     id: number,
     input: Partial<PurchaseInput>,
     user: AuthenticatedUser
-  ) {
+  ): Promise<Purchase> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.markInTransit(id, input, user))
     const currentPurchase = await this.findOne(id, user)
     this.assertStatus(currentPurchase, PurchaseStatus.Ordered, "mark in transit")
     const purchase = await this.applyAdminWorkflowUpdate(
@@ -277,7 +293,8 @@ export class PurchasesService {
     return savedPurchase
   }
 
-  async receive(id: number, input: Partial<PurchaseInput>, user: AuthenticatedUser) {
+  async receive(id: number, input: Partial<PurchaseInput>, user: AuthenticatedUser): Promise<Purchase> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.receive(id, input, user))
     const currentPurchase = await this.findOne(id, user)
     this.assertStatus(currentPurchase, PurchaseStatus.InTransit, "receive")
     const purchase = await this.applyAdminWorkflowUpdate(
@@ -371,7 +388,8 @@ export class PurchasesService {
     }
   }
 
-  async cancel(id: number, input: { adminComment?: string }, user: AuthenticatedUser) {
+  async cancel(id: number, input: { adminComment?: string }, user: AuthenticatedUser): Promise<Purchase> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.cancel(id, input, user))
     const purchase = await this.findOne(id, user)
     const canAdminCancel =
       user.role === UserRole.Admin &&
@@ -397,7 +415,8 @@ export class PurchasesService {
     return this.purchasesRepository.save(purchase)
   }
 
-  async remove(id: number, user: AuthenticatedUser) {
+  async remove(id: number, user: AuthenticatedUser): Promise<{ deleted: boolean }> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.remove(id, user))
     const purchase = await this.findOne(id, user)
 
     if (user.role !== UserRole.Admin) {

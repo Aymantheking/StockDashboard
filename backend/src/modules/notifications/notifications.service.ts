@@ -1,6 +1,7 @@
+import { inventoryTransaction } from "../../common/inventory-transaction"
 import { Injectable, NotFoundException } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
-import { In, Repository } from "typeorm"
+import { EntityManager, In, Repository } from "typeorm"
 import { AuthenticatedUser } from "../../common/authenticated-request"
 import { canViewDivision, canViewPart } from "../../common/division-access"
 import { Division } from "../collaborators/collaborator.entity"
@@ -38,6 +39,10 @@ export class NotificationsService {
     @InjectRepository(Purchase)
     private readonly purchasesRepository: Repository<Purchase>
   ) {}
+
+  withManager(manager: EntityManager) {
+    return new NotificationsService(manager.getRepository(Notification), manager.getRepository(User), manager.getRepository(PartRequest), manager.getRepository(MissingItemRequest), manager.getRepository(Purchase))
+  }
 
   async findAll(user: AuthenticatedUser) {
     const notifications = await this.notificationsRepository.find({
@@ -243,7 +248,14 @@ export class NotificationsService {
     )
   }
 
-  private async createPendingPurchaseReminders() {
+  private inInventoryTransaction = false
+
+  private async createPendingPurchaseReminders(): Promise<void> {
+    if (!this.inInventoryTransaction) return inventoryTransaction(this.purchasesRepository.manager, async manager => {
+      const service = this.withManager(manager)
+      service.inInventoryTransaction = true
+      return service.createPendingPurchaseReminders()
+    })
     const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000)
     const purchases = await this.purchasesRepository.find({
       where: { status: PurchaseStatus.Pending },

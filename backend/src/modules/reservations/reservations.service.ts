@@ -1,3 +1,4 @@
+import { inventoryTransaction } from "../../common/inventory-transaction"
 import {
   BadRequestException,
   ForbiddenException,
@@ -21,6 +22,16 @@ type ReservationInput = Omit<
 
 @Injectable()
 export class ReservationsService implements OnModuleInit {
+  private inInventoryTransaction = false
+
+  private transaction<T>(work: (service: ReservationsService) => Promise<T>): Promise<T> {
+    return inventoryTransaction(this.reservationsRepository.manager, async manager => {
+      const service = new ReservationsService(manager.getRepository(Reservation), manager.getRepository(Part), manager.getRepository(Collaborator))
+      service.inInventoryTransaction = true
+      return work(service)
+    })
+  }
+
   constructor(
     @InjectRepository(Reservation)
     private readonly reservationsRepository: Repository<Reservation>,
@@ -30,7 +41,8 @@ export class ReservationsService implements OnModuleInit {
     private readonly collaboratorsRepository: Repository<Collaborator>
   ) {}
 
-  async onModuleInit() {
+  async onModuleInit(): Promise<void> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.onModuleInit())
     const seedUser: AuthenticatedUser = { id: 0, email: "", role: UserRole.Admin }
     const count = await this.reservationsRepository.count()
 
@@ -97,7 +109,8 @@ export class ReservationsService implements OnModuleInit {
     return reservation
   }
 
-  async create(input: ReservationInput, user: AuthenticatedUser) {
+  async create(input: ReservationInput, user: AuthenticatedUser): Promise<Reservation> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.create(input, user))
     input = this.safeInput(input) as ReservationInput
     this.validateReservationInput(input)
 
@@ -122,13 +135,17 @@ export class ReservationsService implements OnModuleInit {
     return this.reservationsRepository.save(reservation)
   }
 
-  async update(id: number, input: Partial<ReservationInput>, user: AuthenticatedUser) {
+  async update(id: number, input: Partial<ReservationInput>, user: AuthenticatedUser): Promise<Reservation> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.update(id, input, user))
     const reservation = await this.findOne(id, user)
     assertCanManageDivision(reservation.collaborator.division, user)
     input = this.safeInput(input)
     const updatedReservation = { ...reservation, ...input }
 
     this.validateReservationInput(updatedReservation)
+    if (reservation.status === ReservationStatus.Returned && updatedReservation.status !== ReservationStatus.Returned) {
+      throw new BadRequestException("returned reservation cannot be reactivated")
+    }
 
     const [part, collaborator] = await Promise.all([
       this.findPart(updatedReservation.partId),
@@ -138,7 +155,7 @@ export class ReservationsService implements OnModuleInit {
     assertCanViewPart(part, user)
     assertPartForDivision(part, collaborator.division)
     if (this.shouldHoldQuantity(reservation.status)) {
-      const previousPart = await this.findPart(reservation.partId)
+      const previousPart = reservation.partId === part.id ? part : await this.findPart(reservation.partId)
       await this.releaseHeldQuantity(
         previousPart,
         reservation.status,
@@ -165,7 +182,8 @@ export class ReservationsService implements OnModuleInit {
     return this.reservationsRepository.save(reservation)
   }
 
-  async remove(id: number, user: AuthenticatedUser) {
+  async remove(id: number, user: AuthenticatedUser): Promise<{ deleted: boolean }> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.remove(id, user))
     const reservation = await this.findOne(id, user)
     assertCanManageDivision(reservation.collaborator.division, user)
 
@@ -178,7 +196,8 @@ export class ReservationsService implements OnModuleInit {
     return { deleted: true }
   }
 
-  async markBorrowed(id: number, user: AuthenticatedUser) {
+  async markBorrowed(id: number, user: AuthenticatedUser): Promise<Reservation> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.markBorrowed(id, user))
     const reservation = await this.findOne(id, user)
     assertCanManageDivision(reservation.collaborator.division, user)
 
@@ -192,10 +211,8 @@ export class ReservationsService implements OnModuleInit {
 
     const part = await this.findPart(reservation.partId)
     if (reservation.status === ReservationStatus.Reserved) {
-      part.reservedQuantity = Math.max(
-        0,
-        part.reservedQuantity - reservation.quantity
-      )
+      if (part.reservedQuantity < reservation.quantity) throw new BadRequestException("reserved stock is inconsistent; review required")
+      part.reservedQuantity -= reservation.quantity
       part.borrowedQuantity += reservation.quantity
       this.syncLegacyPartFields(part)
       await this.partsRepository.save(part)
@@ -205,7 +222,8 @@ export class ReservationsService implements OnModuleInit {
     return this.reservationsRepository.save(reservation)
   }
 
-  async returnReservation(id: number, user: AuthenticatedUser) {
+  async returnReservation(id: number, user: AuthenticatedUser): Promise<Reservation> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.returnReservation(id, user))
     const reservation = await this.findOne(id, user)
     assertCanManageDivision(reservation.collaborator.division, user)
 
@@ -300,12 +318,10 @@ export class ReservationsService implements OnModuleInit {
     status: ReservationStatus,
     quantity: number
   ) {
-    if (status === ReservationStatus.Reserved) {
-      part.reservedQuantity = Math.max(0, part.reservedQuantity - quantity)
-    }
-    if (status === ReservationStatus.Borrowed) {
-      part.borrowedQuantity = Math.max(0, part.borrowedQuantity - quantity)
-    }
+    if (!this.shouldHoldQuantity(status)) throw new BadRequestException("reservation holds no stock")
+    const field = status === ReservationStatus.Reserved ? "reservedQuantity" : "borrowedQuantity"
+    if (part[field] < quantity) throw new BadRequestException("held stock is inconsistent; review required")
+    part[field] -= quantity
     part.availableQuantity += quantity
     this.syncLegacyPartFields(part)
     await this.partsRepository.save(part)

@@ -70,8 +70,9 @@ export class WorkspaceService {
         const manager = await m.findOneBy(User, { id: managerId, role: UserRole.InventoryManager })
         if (!manager || manager.email.toLowerCase() === e.email.toLowerCase()) throw new BadRequestException("Choose a different responsible Manager")
       }
-      e.responsibleManagerId = managerId
-      return m.save(e)
+      // Do not overwrite a concurrent inventory-return rating with this read snapshot.
+      await m.update(Collaborator, { id: e.id }, { responsibleManagerId: managerId })
+      return this.employee(m, e.id)
     })
   }
   async assignments(u: AuthenticatedUser) {

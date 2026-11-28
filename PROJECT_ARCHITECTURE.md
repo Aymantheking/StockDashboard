@@ -554,13 +554,17 @@ lint script. Existing frontend lint debt remains visible. The optional browser
 harness normally writes tracked QA evidence and must use an isolated output
 location when those artifacts must be preserved.
 
-Startup can run migrations/schema synchronization and non-auth compatibility
-initialization. Phase 2A removes automatic user seeding and user field rewrites,
+Startup runs migrations and non-auth compatibility initialization. Phase 2B
+provides a frozen legacy baseline and forward workspace repair; synchronization
+defaults off and is disabled in production. Workspace/meeting tables are owned by
+migrations. Stock/procurement/rating writes use a shared transaction advisory lock
+and transaction-scoped repositories, including related notification rows. See the
+[database runbook](docs/database/PHASE_2B_MIGRATIONS.md). Phase 2A removes automatic user seeding and user field rewrites,
 requires explicit JWT configuration and fixes session logout/cancellation.
 Existing accounts/roles/passwords are preserved. The explicit admin:init command
 refuses installations containing any users and does not run schema changes.
 See [secure setup](docs/auth/SECURE_AUTH_SETUP.md) for bootstrap, upgrade and
 rotation procedures. Client logout is not server-side JWT revocation.
-SEC-003 and DB-001..005 remain deferred; no database integrity/transaction or
-broader deployment hardening was included. LDAP/SSO, directory synchronization
+SEC-003 and DB-004/005 remain deferred. Phase 2B addresses DB-001/002/003 and
+TEST-002 without applying repairs to application data or broadening permissions. LDAP/SSO, directory synchronization
 and Software Center packaging remain proposed integrations.

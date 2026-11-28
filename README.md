@@ -59,7 +59,7 @@ proposed integrations, not completed features.
 | `BACKEND_PORT` | API listening port. |
 | `CORS_ORIGIN` | Comma-separated permitted browser origins. |
 | `JWT_SECRET` | Independently supplied signing secret; never deploy a template placeholder. |
-| `DB_SYNCHRONIZE` | Existing schema-sync switch; synchronization also runs outside production. |
+| `DB_SYNCHRONIZE` | Defaults false; explicit disposable development opt-in only; disabled in production. |
 | `VITE_API_URL` | Browser API base URL including `/api`, supplied when Vite builds the frontend. |
 
 Root `.env.example` describes Compose inputs. Backend/frontend templates configure
@@ -67,14 +67,17 @@ their locally started processes. Never commit real environment files or secrets.
 `VITE_API_URL` must be reachable by the user's browser; same-origin `/api` can use
 the supplied Nginx proxy. Example values are not production configuration.
 
-Startup currently runs migrations, may synchronize schemas and performs non-auth
+Startup runs migrations; schema synchronization defaults off and is disabled in
+production. See [database initialization and upgrade](docs/database/PHASE_2B_MIGRATIONS.md)
+before restarting an existing installation. Startup performs non-auth
 compatibility initialization. It no longer creates or rewrites user accounts.
 The first Admin is provisioned through an explicit command; existing credentials
 and roles are preserved. Review the authentication upgrade/runbook before restart,
 especially if an installation used a weak or fallback signing secret. Previously
 seeded passwords require an authorized manual review/rotation, not automatic reset.
-Do not point development at valuable data. Schema-drift, stock transactions and
-broader deployment hardening remain deferred; preserve migrations and data.
+Do not point development at valuable data. Phase 2B addresses workspace schema
+and stock transaction integrity; DB-004/005 and broader deployment hardening
+remain deferred. Preserve migrations and data.
 
 ## Validation and builds
 
@@ -111,8 +114,8 @@ docker compose build
 
 Services are `postgres`, `backend` and `frontend`. PostgreSQL uses the named
 `postgres_data` volume. Nginx serves the SPA and proxies `/api/` to the backend.
-Compose startup can initialize/change the database and currently enables schema
-synchronization by default. Do not delete volumes or execute application-database
+Compose startup runs migrations and can initialize/change the database. Schema
+synchronization defaults off and is disabled in production. Do not delete volumes or execute application-database
 migrations as cleanup. TLS and ingress controls require deployment configuration.
 
 ## Documentation
@@ -125,6 +128,8 @@ migrations as cleanup. TLS and ingress controls require deployment configuration
 - [Phase 1 cleanup report](docs/audit/PHASE_1_CLEANUP_REPORT.md)
 - [Secure authentication setup](docs/auth/SECURE_AUTH_SETUP.md)
 - [Phase 2A security report](docs/audit/PHASE_2A_SECURITY_REPORT.md)
+- [Phase 2B data integrity report](docs/audit/PHASE_2B_DATA_INTEGRITY_REPORT.md)
+- [Database initialization and upgrade](docs/database/PHASE_2B_MIGRATIONS.md)
 
 Historical branding and integration plans remain references; their presence
 does not mean every proposed integration is implemented.

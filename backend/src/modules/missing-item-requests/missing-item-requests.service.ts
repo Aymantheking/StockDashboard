@@ -1,3 +1,4 @@
+import { inventoryTransaction } from "../../common/inventory-transaction"
 import {
   BadRequestException,
   ForbiddenException,
@@ -38,6 +39,16 @@ type CreateMissingItemRequestInput = {
 
 @Injectable()
 export class MissingItemRequestsService {
+  private inInventoryTransaction = false
+
+  private transaction<T>(work: (service: MissingItemRequestsService) => Promise<T>): Promise<T> {
+    return inventoryTransaction(this.missingItemRequestsRepository.manager, async manager => {
+      const service = new MissingItemRequestsService(manager.getRepository(MissingItemRequest), manager.getRepository(Collaborator), manager.getRepository(Purchase), this.notificationsService.withManager(manager), manager.getRepository(Part))
+      service.inInventoryTransaction = true
+      return work(service)
+    })
+  }
+
   constructor(
     @InjectRepository(MissingItemRequest)
     private readonly missingItemRequestsRepository: Repository<MissingItemRequest>,
@@ -63,7 +74,8 @@ export class MissingItemRequestsService {
     return requests.filter((request) => this.isInManagedDivision(request, user))
   }
 
-  async findMyRequests(user: AuthenticatedUser) {
+  async findMyRequests(user: AuthenticatedUser): Promise<MissingItemRequest[]> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.findMyRequests(user))
     const collaborator = await this.findOrCreateCollaboratorForUser(user)
 
     return this.missingItemRequestsRepository.find({
@@ -73,7 +85,8 @@ export class MissingItemRequestsService {
     })
   }
 
-  async create(input: CreateMissingItemRequestInput, user: AuthenticatedUser) {
+  async create(input: CreateMissingItemRequestInput, user: AuthenticatedUser): Promise<MissingItemRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.create(input, user))
     this.validateCreateInput(input)
     const collaborator = await this.findOrCreateCollaboratorForUser(user)
     if (input.partId !== undefined && input.partId !== null) {
@@ -109,7 +122,8 @@ export class MissingItemRequestsService {
     return savedRequest
   }
 
-  async approve(id: number, managerComment = "", user: AuthenticatedUser) {
+  async approve(id: number, managerComment = "", user: AuthenticatedUser): Promise<MissingItemRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.approve(id, managerComment, user))
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
     if (request.partId) {
@@ -155,7 +169,8 @@ export class MissingItemRequestsService {
     return savedRequest
   }
 
-  async reject(id: number, managerComment = "", user: AuthenticatedUser) {
+  async reject(id: number, managerComment = "", user: AuthenticatedUser): Promise<MissingItemRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.reject(id, managerComment, user))
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
 

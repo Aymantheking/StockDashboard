@@ -31,7 +31,7 @@ test('workspace PostgreSQL permissions, workflows, equipment, migration and conc
   const user = await identity('office-member','Collaborator'), user2 = await identity('office-member2','Collaborator')
   const employee = async (account, managerId = null) => m.save(Collaborator,m.create(Collaborator,{name:account.name,email:account.email,role:'Engineer',division:'Division 1',group:'Group 1',responsibleManagerId:managerId}))
   const member = await employee(user,manager.id), member2 = await employee(user2,manager.id), managerEmployee = await employee(manager), adminEmployee = await employee(admin)
-  await m.query('DROP TABLE workspace_assignment_audit, workspace_change_requests, workspace_assignments')
+  await m.query('DROP TABLE IF EXISTS workspace_assignment_audit, workspace_change_requests, workspace_assignments')
   const runner = source.createQueryRunner()
   await new AddOfficeWorkspaces1793577600000().up(runner)
   await new AddWorkspaceAssignments1794355200000().up(runner)

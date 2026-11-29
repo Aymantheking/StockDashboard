@@ -136,6 +136,23 @@ test('data integrity: migration compatibility, stock conservation, rollback and 
   const alterations=[`ALTER TABLE parts RENAME COLUMN "availableQuantity" TO hidden_available`, `ALTER TABLE parts ALTER COLUMN "availableQuantity" TYPE bigint`, `ALTER TABLE parts ALTER COLUMN "availableQuantity" SET DEFAULT 99`, `ALTER TABLE users ALTER COLUMN email DROP NOT NULL`, `ALTER TABLE reservations DROP CONSTRAINT "FK_540ee98496d1d3e05f0aaa0258f"`, `ALTER TABLE users DROP CONSTRAINT "UQ_97672ac88f789774dd47f7c8be3"`, `ALTER TABLE parts DROP CONSTRAINT "CHK_parts_assigned_division"`, `ALTER TABLE users ALTER COLUMN role TYPE text USING role::text`, `ALTER TABLE reservations DROP CONSTRAINT "FK_540ee98496d1d3e05f0aaa0258f"; ALTER TABLE reservations ADD CONSTRAINT integrity_unvalidated_fk FOREIGN KEY ("partId") REFERENCES parts(id) NOT VALID`]
   for(const sql of alterations){const q=source.createQueryRunner();await q.connect();await q.startTransaction();try{await q.query(sql);await assert.rejects(new migrations[0]().up(q),/Incompatible legacy schema/)}finally{await q.rollbackTransaction();await q.release()}}
  })
+ await t.test('legacy uniqueness accepts reordered columns but rejects partial or different keys',async()=>{
+  const q=source.createQueryRunner();await q.connect();await q.startTransaction()
+  try{
+   await q.query('DROP INDEX "IDX_d4ccb96c7fb0c8d9b69a8ab24a"')
+   await q.query('CREATE UNIQUE INDEX integrity_reordered_unique ON notification_seen ("notificationKey", "userId")')
+   const table=await q.getTable('notification_seen');assert.deepEqual(table.indices.find(index=>index.name==='integrity_reordered_unique').columnNames,['notificationKey','userId'])
+   await new migrations[0]().up(q)
+   await q.query('DROP INDEX integrity_reordered_unique')
+   await q.query('CREATE UNIQUE INDEX integrity_partial_unique ON notification_seen ("notificationKey", "userId") WHERE "userId">0')
+   q.loadedTables=[]
+   await assert.rejects(new migrations[0]().up(q),/required uniqueness missing/)
+   await q.query('DROP INDEX integrity_partial_unique');await q.query('CREATE UNIQUE INDEX integrity_different_unique ON notification_seen ("userId")')
+   // Clear QueryRunner catalog cache after replacing the fixture index.
+   q.loadedTables=[]
+   await assert.rejects(new migrations[0]().up(q),/required uniqueness missing/)
+  }finally{await q.rollbackTransaction();await q.release()}
+ })
  await t.test('additive notification enum label ordering is compatible but missing labels are rejected',async()=>{
   const labels=(await m.query(`SELECT enumlabel FROM pg_enum WHERE enumtypid='notifications_type_enum'::regtype ORDER BY enumsortorder`)).map(row=>row.enumlabel)
   for(const complete of [true,false]){const q=source.createQueryRunner();await q.connect();await q.startTransaction();try{

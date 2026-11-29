@@ -23,8 +23,8 @@ PostgreSQL transaction advisory lock. The same-part reservation defect was
 reproduced before fixing it (available 5 instead of 8) and is now covered by
 stock-conservation, real-concurrency and injected-failure rollback tests.
 
-Final validation: **125 backend + 26 frontend = 151 passing tests**, including
-all 110 baseline tests and 41 additional counted tests (40 subtests plus their
+Final validation: **126 backend + 26 frontend = 152 passing tests**, including
+all 110 baseline tests and 42 additional counted tests (41 subtests plus their
 parent). Both production builds and backend unused-symbol checks pass. Frontend
 lint remains 32 errors and 7 warnings. Authentication browser validation passes.
 Docker runtime remains unavailable. This is a pre-commit review report; the user authorized the final local commit. Application deployment
@@ -208,9 +208,9 @@ generic editing remains available rather than assuming a new business restrictio
 
 | Check | Baseline | Final |
 | --- | --- | --- |
-| Backend (`npm.cmd test --prefix backend`, includes production build) | 84 | 125 pass, zero failed/skipped |
+| Backend (`npm.cmd test --prefix backend`, includes production build) | 84 | 126 pass, zero failed/skipped |
 | Frontend (`npm.cmd test --prefix frontend`) | 26 | 26 pass, zero failed/skipped |
-| Total | 110 | 151 passing |
+| Total | 110 | 152 passing |
 | Frontend production build | Passing | Passing; existing bundle-size warning |
 | Backend unused locals/parameters with build tsconfig/noEmit | Passing | Passing |
 | Frontend lint | 32 errors / 7 warnings | Same; nonzero exit is retained debt |
@@ -526,3 +526,45 @@ can still write under existing conditions. Inventory lock waits have no new
 application timeout; PostgreSQL session/role limits govern them. HTTP timeout alone
 does not imply rollback. Docker runtime remains unverified and no actual application
 data was modified.
+
+## Follow-up final review (2026-11-29)
+
+Baseline for this follow-up: committed Phase 2B implementation
+`3ddff13505aa8cf80893feaae1717fd116f96d51` on AyDo-Task-22.
+The only pre-existing uncommitted change compared unique key columns as an
+unordered set. Reviewed and retained that correction: column order does not alter
+full-table uniqueness, unlike ordered foreign-key column mappings, which remain
+unchanged. Added one real PostgreSQL regression case that creates a reversed
+composite unique index, confirms compatibility, then proves partial indexes and
+different column sets are rejected. The original fixture index is restored by
+transaction rollback; no application schema/data is used.
+
+Review exposed and fixed a related acceptance gap: a partial unique index could
+satisfy the old index check even though it did not protect the entire table.
+Catalog validation now requires indisunique, indisvalid and indisready, rejects
+predicates/expressions, considers only key columns (not INCLUDE payload columns),
+and compares the complete key set without ordering. It never creates or changes
+an application index. No previously applied migration source, stock workflow,
+authorization check or original test assertion was changed.
+
+Repeated validation: 126 backend tests and 26 frontend tests, **152 total**, all
+passing with no skips/failures. Both production builds, backend unused-symbol
+checks and authentication browser validation pass. Frontend lint remains the same
+32 errors and 7 warnings. Generated authentication evidence stays ignored and
+untracked; historical Office assets and branding remain unchanged. The review is
+limited to the schema validator, its regression test and this report. No Phase 2C
+implementation or dependency change is included.
+
+The previously documented migration/transaction/transition review remains valid.
+In particular, the 3-to-2 hold leaves 8 available and 2 reserved; independent
+connections overlap in concurrency tests; meaningful trigger failures roll back
+stock/status/rating/notification changes; earlier-timestamp migrations and nested
+transaction reuse are tested. Deployment still requires a verified backup and
+restoration rehearsal, both read-only preflights, a maintenance window with old
+writers stopped, exactly one migration runner, a valid JWT_SECRET and schema/
+stock/history verification before scaling. Docker runtime remains unverified;
+coarse inventory lock waits follow PostgreSQL timeout settings; API startup can
+write existing compatibility/demo/default data. No migration or API startup was
+performed against the existing application database, and no credentials were
+rotated. No push, merge or history rewrite is performed. The local follow-up commit
+uses the user-requested Phase 2B message and leaves a clean working tree.

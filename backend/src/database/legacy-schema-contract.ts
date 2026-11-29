@@ -51,9 +51,19 @@ export async function assertLegacySchemaCompatibility(q: QueryRunner) {
         incompatible(expected.name, "required foreign key missing or different")
       }
     }
+    // Uniqueness is independent of key ordering, but a partial or invalid index
+    // cannot enforce the full-table contract. Ignore INCLUDE payload columns.
+    const uniqueKeys: { columns: string[] }[] = await q.query(`
+      SELECT array_agg(a.attname::text ORDER BY k.ordinality) AS columns
+      FROM pg_index i
+      CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY k(attnum, ordinality)
+      JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum
+      WHERE i.indrelid=to_regclass($1) AND i.indisunique AND i.indisvalid
+        AND i.indisready AND i.indpred IS NULL AND i.indexprs IS NULL
+        AND k.ordinality <= i.indnkeyatts
+      GROUP BY i.indexrelid`, [expected.name])
     for (const columns of [...expected.uniques, ...expected.indices]) {
-      if (![...table!.uniques.map(item => item.columnNames), ...table!.indices.filter(item => item.isUnique).map(item => item.columnNames)]
-          .some(actual => equalColumns(actual, columns))) incompatible(expected.name, "required uniqueness missing")
+      if (!uniqueKeys.some(actual => equalColumns([...actual.columns].sort(), [...columns].sort()))) incompatible(expected.name, "required uniqueness missing")
     }
     for (const check of expected.checks) {
       if (!table!.checks.some(actual => actual.expression?.replace(/\s/g, "") === check.expression.replace(/\s/g, ""))) {

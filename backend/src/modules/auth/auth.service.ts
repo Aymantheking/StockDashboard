@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto"
+import { normalizedEmail } from "../../common/email-identity"
 import { BadRequestException, Injectable, UnauthorizedException } from "@nestjs/common"
 import { JwtService } from "@nestjs/jwt"
 import * as bcrypt from "bcryptjs"
@@ -7,6 +9,8 @@ import {
   CollaboratorGroup,
   Division,
 } from "../collaborators/collaborator.entity"
+
+const missingUserHash = bcrypt.hashSync(randomBytes(32).toString("hex"), 10)
 
 type RegisterInput = {
   name: string
@@ -24,15 +28,19 @@ export class AuthService {
   ) {}
 
   async register(input: RegisterInput) {
-    if (!input.email?.toLowerCase().endsWith("@scalian.com")) {
+    const email = normalizedEmail(input.email)
+    if (!email.endsWith("@scalian.com")) {
       throw new BadRequestException("Email must end with @scalian.com")
     }
 
     const user = await this.usersService.create({
-      ...input,
+      name: input.name, email, password: input.password, division: input.division, group: input.group,
       role: UserRole.Collaborator,
       managedDivision: null,
       emailVerificationStatus: EmailVerificationStatus.Pending,
+    }).catch(error => {
+      if (error instanceof BadRequestException && error.message === "Email is already registered") throw new BadRequestException("Unable to create an account with the provided details")
+      throw error
     })
 
     return {
@@ -44,26 +52,21 @@ export class AuthService {
   }
 
   async login(email: string, password: string) {
-    if (!email?.trim() || !password) {
+    if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
       throw new BadRequestException("Email and password are required")
     }
 
     const user = await this.usersService.findByEmail(email)
 
     if (!user) {
+      await bcrypt.compare(password, missingUserHash)
       throw new UnauthorizedException("Invalid email or password")
-    }
-
-    if (user.emailVerificationStatus !== EmailVerificationStatus.Verified) {
-      throw new UnauthorizedException(
-        "Your account is pending administrator verification"
-      )
     }
 
     const isPasswordValid = await bcrypt.compare(password, user.passwordHash)
-
-    if (!isPasswordValid) {
-      throw new UnauthorizedException("Invalid email or password")
+    if (!isPasswordValid) throw new UnauthorizedException("Invalid email or password")
+    if (user.emailVerificationStatus !== EmailVerificationStatus.Verified) {
+      throw new UnauthorizedException("Your account is pending administrator verification")
     }
 
     return this.createAuthResponse(user.id)

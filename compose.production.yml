@@ -1,0 +1,79 @@
+# Standalone production configuration; do not merge with the development port map.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:?Set the existing bootstrap/admin role}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set the existing bootstrap/admin credential}
+      POSTGRES_DB: ${DB_DATABASE:?Set the intended database}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  backend:
+    build:
+      context: ./backend
+      target: production
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      BACKEND_PORT: 3000
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USERNAME: ${DB_USERNAME:?Set an explicit database user}
+      DB_PASSWORD: ${DB_PASSWORD:?Set an explicit strong database password}
+      DB_DATABASE: ${DB_DATABASE:?Set the intended database}
+      DB_SYNCHRONIZE: "false"
+      JWT_SECRET: ${JWT_SECRET:?Set the existing strong signing secret}
+      CORS_ORIGIN: ${CORS_ORIGIN:?Set exact HTTPS browser origins}
+      TRUSTED_PROXY_CIDRS: 172.30.20.10/32
+      AUTH_RATE_WINDOW_MS: ${AUTH_RATE_WINDOW_MS:-900000}
+      AUTH_LOGIN_IP_LIMIT: ${AUTH_LOGIN_IP_LIMIT:-300}
+      AUTH_LOGIN_ACCOUNT_LIMIT: ${AUTH_LOGIN_ACCOUNT_LIMIT:-20}
+      AUTH_REGISTER_IP_LIMIT: ${AUTH_REGISTER_IP_LIMIT:-60}
+      AUTH_REGISTER_ACCOUNT_LIMIT: ${AUTH_REGISTER_ACCOUNT_LIMIT:-5}
+      AUTH_RATE_MAX_KEYS: ${AUTH_RATE_MAX_KEYS:-10000}
+      API_BODY_LIMIT_BYTES: 5242880
+    networks:
+      data: {}
+      web:
+        ipv4_address: 172.30.20.20
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  frontend:
+    build:
+      context: ./frontend
+      target: production
+      args:
+        VITE_API_URL: /api
+    restart: unless-stopped
+    # A trusted host/edge proxy must terminate HTTPS; HTTP stays loopback-bound.
+    ports: ["127.0.0.1:8080:80"]
+    environment:
+      CSP_CONNECT_SRC: "'self'"
+    networks:
+      web:
+        ipv4_address: 172.30.20.10
+    depends_on:
+      backend:
+        condition: service_healthy
+networks:
+  data:
+    internal: true
+  web:
+    ipam:
+      config:
+        - subnet: 172.30.20.0/24
+volumes:
+  postgres_data:

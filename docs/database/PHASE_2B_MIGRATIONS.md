@@ -161,15 +161,19 @@ without a client idempotency key it is not a duplicate HTTP submission guarantee
 
 Only the catalog/preflight tools above are read-only. Migration CLI commands apply
 DDL and update the migration ledger. API startup runs migrations and business
-initializers: CollaboratorsService can rewrite legacy email domains and seed demo
-employees when empty; PartsService can seed demo stock when empty; ReservationsService
+initializers: CollaboratorsService can seed demo employees when empty;
+Phase 2C removes its legacy email-domain rewrite; PartsService can seed demo stock when empty; ReservationsService
 can create demo holds when its table is empty and matching employees/available
 parts exist; SuppliersService can seed empty suppliers; SettingsService inserts
 missing defaults. These are preserved behaviors, including in production. They
 are not privileged user initialization, which remains explicit. Do not describe
 API startup as read-only or run it against the existing installation during review.
 Review these conditions on the restored rehearsal copy before deployment. DB-005
-identity cleanup remains deferred.
+employee uniqueness enforcement is blocked by existing duplicates. Phase 2C adds
+`UniqueNormalizedUserEmail1795100000000` after the existing migrations. It checks
+account email compatibility under a table lock and adds a normalized unique index
+without rewriting accounts. It has not been applied to the application database.
+See [Phase 2C precautions](../security/PHASE_2C_DEPLOYMENT.md).
 
 No application-specific inventory lock/statement timeout or automatic retry has
 been introduced. PostgreSQL role/session lock_timeout and statement_timeout apply;

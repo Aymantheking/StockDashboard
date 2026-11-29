@@ -1,3 +1,4 @@
+import { UniqueNormalizedUserEmail1795100000000 } from "./database/migrations/1795100000000-UniqueNormalizedUserEmail"
 import { InitializeLegacySchema1793000000000 } from "./database/migrations/1793000000000-InitializeLegacySchema"
 import { RepairWorkspaceIntegrity1795000000000 } from "./database/migrations/1795000000000-RepairWorkspaceIntegrity"
 import { validateAuthenticationEnvironment } from "./modules/auth/auth-configuration"
@@ -52,7 +53,7 @@ import { OfficeModule } from "./modules/office/office.module"
         username: configService.get<string>("DB_USERNAME", "postgres"),
         password: configService.get<string>("DB_PASSWORD", "postgres"),
         database: configService.get<string>("DB_DATABASE", "stock_dashboard"),
-        migrations: [InitializeLegacySchema1793000000000, AddPartDivision1793404800000, AddOfficeWorkspaces1793577600000, AddWorkspaceAssignments1794355200000, AddMeetingRooms1794873600000, RepairWorkspaceIntegrity1795000000000],
+        migrations: [InitializeLegacySchema1793000000000, AddPartDivision1793404800000, AddOfficeWorkspaces1793577600000, AddWorkspaceAssignments1794355200000, AddMeetingRooms1794873600000, RepairWorkspaceIntegrity1795000000000, UniqueNormalizedUserEmail1795100000000],
         migrationsRun: true,
         entities: [
           Part,

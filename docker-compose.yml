@@ -22,6 +22,8 @@ services:
       target: production
     restart: unless-stopped
     environment:
+      # Development workflow: production hardening is in compose.production.yml.
+      NODE_ENV: development
       BACKEND_PORT: 3000
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173,http://localhost}
       DB_HOST: postgres

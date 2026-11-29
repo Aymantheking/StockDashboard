@@ -565,6 +565,10 @@ Existing accounts/roles/passwords are preserved. The explicit admin:init command
 refuses installations containing any users and does not run schema changes.
 See [secure setup](docs/auth/SECURE_AUTH_SETUP.md) for bootstrap, upgrade and
 rotation procedures. Client logout is not server-side JWT revocation.
-SEC-003 and DB-004/005 remain deferred. Phase 2B addresses DB-001/002/003 and
+Phase 2C addresses SEC-003 with explicit CORS/proxy configuration, body limits,
+authentication rate limiting, safe errors and compatible HTTP headers. DB-005 uses
+normalized unique candidate matching and a forward user-email index; employee
+uniqueness is blocked by existing duplicates. DB-004 remains deferred.
+See [Phase 2C runbook](docs/security/PHASE_2C_DEPLOYMENT.md). Phase 2B addresses DB-001/002/003 and
 TEST-002 without applying repairs to application data or broadening permissions. LDAP/SSO, directory synchronization
 and Software Center packaging remain proposed integrations.

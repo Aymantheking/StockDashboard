@@ -1,10 +1,11 @@
+import { emailKey, uniqueEmailMatch } from "../../common/email-identity"
 import { inventoryTransaction } from "../../common/inventory-transaction"
 import { Injectable, NotFoundException } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
 import { EntityManager, In, Repository } from "typeorm"
 import { AuthenticatedUser } from "../../common/authenticated-request"
 import { canViewDivision, canViewPart } from "../../common/division-access"
-import { Division } from "../collaborators/collaborator.entity"
+import { Collaborator, Division } from "../collaborators/collaborator.entity"
 import { MissingItemRequest } from "../missing-item-requests/missing-item-request.entity"
 import { Purchase, PurchaseStatus } from "../purchases/purchase.entity"
 import { PartRequest, RequestStatus } from "../requests/part-request.entity"
@@ -61,10 +62,13 @@ export class NotificationsService {
       missingIds.length ? this.missingItemRequestsRepository.find({ where: { id: In(missingIds) }, relations: { collaborator: true } }) : [],
       purchaseIds.length ? this.purchasesRepository.find({ where: { id: In(purchaseIds) } }) : [],
     ])
+    if (user.role !== UserRole.InventoryManager && (partIds.length || missingIds.length)) {
+      await uniqueEmailMatch(this.usersRepository.manager.getRepository(Collaborator), user.email)
+    }
     const canViewRequest = (request: PartRequest | MissingItemRequest | undefined) => Boolean(request && (
       user.role === UserRole.InventoryManager
         ? canViewDivision(request.collaborator?.division, user)
-        : request.collaborator?.email === user.email
+        : emailKey(request.collaborator?.email) === emailKey(user.email)
     ))
     return notifications.filter(item => {
       if (["PartRequests", "MyPartRequests"].includes(item.targetSection || "")) {
@@ -181,10 +185,8 @@ export class NotificationsService {
       return []
     }
 
-    const user = await this.usersRepository
-      .createQueryBuilder("user")
-      .where("LOWER(user.email) = LOWER(:email)", { email })
-      .getOne()
+    await uniqueEmailMatch(this.usersRepository.manager.getRepository(Collaborator), email)
+    const user = await uniqueEmailMatch(this.usersRepository, email)
 
     return user ? this.createForUsers([user.id], input) : []
   }

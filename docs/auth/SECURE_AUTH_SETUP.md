@@ -108,8 +108,10 @@ before running it. Remove bootstrap variables afterward. Normal service startup
 does not receive/use them. Do not delete volumes, automatically rotate secrets,
 or run this command against existing users as an upgrade step. Docker daemon
 validation is environment-dependent; local Node checks do not establish Linux
-container runtime compatibility. Existing Compose DB exposure, TLS and rate
-limiting remain deferred. Phase 2B disables production schema synchronization.
+container runtime compatibility. Phase 2C supplies separate production Compose,
+CORS, proxy trust and rate limits; TLS must terminate at a trusted edge. Read the
+[Phase 2C deployment runbook](../security/PHASE_2C_DEPLOYMENT.md) before deployment.
+Phase 2B disables production schema synchronization.
 
 ## Existing installation upgrade and previously seeded accounts
 
@@ -178,3 +180,19 @@ It uses a uniquely named disposable database and fresh profile, never an actual
 employee/inventory fixture. Evidence is in `artifacts/auth-security`, separate
 from tracked Office QA screenshots. The original failure evidence was captured
 before the fix. See the Phase 2A report for measured results and limitations.
+
+## Phase 2C identity and registration review
+
+Account and employee matching trims ECMAScript edge whitespace and ignores ASCII email case.
+Non-ASCII local-part characters remain distinct with their case preserved.
+Existing stored emails are not rewritten. Ambiguous employee matches fail closed;
+linked employee email changes require an authorized maintenance procedure.
+Public signup still creates a Pending Collaborator with no session, regardless of
+role/management/approval fields supplied by the applicant. Division and group are
+untrusted claims until the existing Admin verification step. Before approving,
+verify the person's identity, email ownership, department/group and any existing
+employee match through an approved private channel. An email match alone proves
+no ownership. No email verification, invitation or new approval model is introduced.
+The existing signup response distinguishes accepted from duplicate submissions;
+rate limiting bounds abuse but is not complete account-enumeration prevention.
+Existing JWT lifetime, password review and logout limitations above still apply.

@@ -21,13 +21,15 @@
     "@nestjs/typeorm": "^11.0.1",
     "bcryptjs": "^3.0.3",
     "express": "5.2.1",
+    "express-rate-limit": "8.7.5",
+    "helmet": "8.3.0",
     "jsonwebtoken": "^9.0.3",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "pg": "^8.21.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
-    "typeorm": "^0.3.20"
+    "typeorm": "0.3.31"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
@@ -37,5 +39,10 @@
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "typescript": "^6.0.3"
+  },
+  "overrides": {
+    "@nestjs/platform-express": {
+      "multer": "2.5.0"
+    }
   }
 }

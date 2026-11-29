@@ -1,10 +1,11 @@
+import { emailKey } from "../../common/email-identity"
 import * as bcrypt from "bcryptjs"
 import type { DataSource } from "typeorm"
 import { CollaboratorGroup, Division } from "../../common/organization"
 import { EmailVerificationStatus, User, UserRole } from "./user.entity"
 
 export function adminInitializationInput(environment: Record<string, string | undefined>) {
-  const email = environment.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase()
+  const email = emailKey(environment.BOOTSTRAP_ADMIN_EMAIL)
   const name = environment.BOOTSTRAP_ADMIN_NAME?.trim()
   const password = environment.BOOTSTRAP_ADMIN_PASSWORD
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name ||

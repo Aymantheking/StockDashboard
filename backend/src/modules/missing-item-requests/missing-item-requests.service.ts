@@ -1,3 +1,4 @@
+import { uniqueEmailMatch, emailKey } from "../../common/email-identity"
 import { inventoryTransaction } from "../../common/inventory-transaction"
 import {
   BadRequestException,
@@ -290,21 +291,16 @@ export class MissingItemRequestsService {
 
   private async findOrCreateCollaboratorForUser(user: AuthenticatedUser) {
     const division = this.requireDivision(user)
-    const existingCollaborator = await this.collaboratorsRepository.findOne({
-      where: { email: user.email },
-    })
+    const existingCollaborator = await uniqueEmailMatch(this.collaboratorsRepository, user.email)
 
     if (existingCollaborator) {
-      if (existingCollaborator.division !== division) {
-        existingCollaborator.division = division
-        return this.collaboratorsRepository.save(existingCollaborator)
-      }
+      if (existingCollaborator.division !== division) throw new ForbiddenException("Account and employee division differ; contact Admin")
       return existingCollaborator
     }
 
     const collaborator = this.collaboratorsRepository.create({
       name: user.name || user.email,
-      email: user.email,
+      email: emailKey(user.email),
       division,
       group: (user.group as CollaboratorGroup) || CollaboratorGroup.Group1,
       role: user.role || UserRole.Collaborator,

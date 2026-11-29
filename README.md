@@ -76,8 +76,12 @@ and roles are preserved. Review the authentication upgrade/runbook before restar
 especially if an installation used a weak or fallback signing secret. Previously
 seeded passwords require an authorized manual review/rotation, not automatic reset.
 Do not point development at valuable data. Phase 2B addresses workspace schema
-and stock transaction integrity; DB-004/005 and broader deployment hardening
-remain deferred. Preserve migrations and data.
+and stock transaction integrity. Phase 2C adds identity guards and deployment
+security; collaborator uniqueness is blocked by existing duplicate identities.
+DB-004 remains deferred. Preserve migrations and data.
+See [Phase 2C deployment and identity runbook](docs/security/PHASE_2C_DEPLOYMENT.md)
+before production startup. Use the separate `compose.production.yml` for production;
+`docker-compose.yml` retains development ports and defaults.
 
 ## Validation and builds
 

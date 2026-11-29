@@ -15,7 +15,8 @@ COPY . .
 RUN npm run build
 
 FROM nginx:1.27-alpine AS production
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+ENV CSP_CONNECT_SRC="'self' http://localhost:3000"
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]

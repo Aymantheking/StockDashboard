@@ -1,3 +1,4 @@
+import { emailKey, uniqueEmailMatch } from "../../common/email-identity"
 import { assignmentDto, requestDto, decisionDto, workspaceInput as workspaceInputForPreview, WorkspaceInput } from "./workspace.dto"
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common"
 import { DataSource, EntityManager } from "typeorm"
@@ -25,15 +26,15 @@ export class WorkspaceService {
     return employee
   }
   private async account(m: EntityManager, e: Collaborator) {
-    const matches = await m.getRepository(User).createQueryBuilder('u').where('LOWER(u.email) = LOWER(:email)', { email: e.email }).getMany()
-    if (matches.length > 1) throw new ConflictException("Ambiguous employee account")
-    return matches[0]
+    return uniqueEmailMatch(m.getRepository(User), e.email)
   }
   private async own(m: EntityManager, u: AuthenticatedUser) {
-    const matches = await m.getRepository(Collaborator).createQueryBuilder('e').where('LOWER(e.email) = LOWER(:email)', { email: u.email }).getMany()
-    if (matches.length > 1) throw new ConflictException("Ambiguous employee profile; contact Admin")
-    if (!matches[0]) throw new NotFoundException("No linked employee profile. Ask Admin to link your existing profile email.")
-    return matches[0]
+    const employee = await uniqueEmailMatch(m.getRepository(Collaborator), u.email)
+    if (!employee) throw new NotFoundException("No linked employee profile. Ask Admin to link your existing profile email.")
+    return employee
+  }
+  private async owns(m: EntityManager, u: AuthenticatedUser, e: Collaborator) {
+    return emailKey(e.email) === emailKey(u.email) && (await this.own(m, u)).id === e.id
   }
   private async actor(m: EntityManager, user: AuthenticatedUser) {
     const current = await m.findOneBy(User, { id: user.id })
@@ -44,10 +45,10 @@ export class WorkspaceService {
     if (u.role === UserRole.Admin) return true
     const account = await this.account(m, e)
     return u.role === UserRole.InventoryManager && e.responsibleManagerId === u.id &&
-      e.email.toLowerCase() !== u.email.toLowerCase() && account?.role !== UserRole.InventoryManager && account?.role !== UserRole.Admin
+      emailKey(e.email) !== emailKey(u.email) && account?.role !== UserRole.InventoryManager && account?.role !== UserRole.Admin
   }
   private async visible(m: EntityManager, u: AuthenticatedUser, e: Collaborator) {
-    return e.email.toLowerCase() === u.email.toLowerCase() || await this.canManage(m, u, e)
+    return await this.owns(m, u, e) || await this.canManage(m, u, e)
   }
   async employees(u: AuthenticatedUser) {
     const m = this.db.manager
@@ -68,7 +69,7 @@ export class WorkspaceService {
       const e = await this.employee(m, id)
       if (managerId !== null) {
         const manager = await m.findOneBy(User, { id: managerId, role: UserRole.InventoryManager })
-        if (!manager || manager.email.toLowerCase() === e.email.toLowerCase()) throw new BadRequestException("Choose a different responsible Manager")
+        if (!manager || emailKey(manager.email) === emailKey(e.email)) throw new BadRequestException("Choose a different responsible Manager")
       }
       // Do not overwrite a concurrent inventory-return rating with this read snapshot.
       await m.update(Collaborator, { id: e.id }, { responsibleManagerId: managerId })
@@ -103,7 +104,7 @@ export class WorkspaceService {
       return { startDate: date(monday), endDate: date(monday + 6), nextAttendanceDate: nextOfficeDate }
     })() : null
     const equipment = await m.find(Reservation, { where: { collaboratorId: e.id, status: ReservationStatus.Borrowed }, relations: { part: true } })
-    return { employee: { id: e.id, name: e.name }, current, upcoming, currentAttendance: attendance[0].status, nextOfficeWeek, attendance, history, equipment, canRequest: u.role !== UserRole.Admin && e.email.toLowerCase() === u.email.toLowerCase(), canAssign: await this.canManage(m, u, e) }
+    return { employee: { id: e.id, name: e.name }, current, upcoming, currentAttendance: attendance[0].status, nextOfficeWeek, attendance, history, equipment, canRequest: u.role !== UserRole.Admin && emailKey(e.email) === emailKey(u.email), canAssign: await this.canManage(m, u, e) }
   }
   async availability(value: string, u: AuthenticatedUser, week = false) {
     day(value)
@@ -203,7 +204,7 @@ export class WorkspaceService {
     const result: object[] = []
     for (const r of all) {
       const e = await this.employee(m, r.employeeId)
-      const own = e.email.toLowerCase() === u.email.toLowerCase()
+      const own = await this.owns(m, u, e)
       const canDecide = !own && (u.role === UserRole.Admin || (u.role === UserRole.InventoryManager && await this.route(m, e) === u.id && await this.canManage(m, u, e)))
       const canApprove = canDecide && (u.role === UserRole.Admin || workspaces.find(w => w.id === r.workspaceId)?.kind === 'workstation')
       if (u.role === UserRole.Admin || own || canDecide) {
@@ -220,7 +221,7 @@ export class WorkspaceService {
       const u = await this.actor(m, user), r = await m.findOneBy(WorkspaceChangeRequest, { id })
       if (!r) throw new NotFoundException()
       if (r.status !== 'PENDING') throw new ConflictException("Request is no longer pending")
-      const e = await this.employee(m, r.employeeId), own = e.email.toLowerCase() === u.email.toLowerCase()
+      const e = await this.employee(m, r.employeeId), own = await this.owns(m, u, e)
       if (input.status === 'CANCELLED') { if (!own) throw new ForbiddenException() }
       else {
         if (own || (u.role !== UserRole.Admin && (!await this.canManage(m, u, e) || await this.route(m, e) !== u.id))) throw new ForbiddenException("Not an authorized approver")

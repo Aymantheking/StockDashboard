@@ -1,3 +1,4 @@
+import { emailKey, uniqueEmailMatch } from "../../common/email-identity"
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { DataSource, EntityManager, In } from 'typeorm'
 import { AuthenticatedUser } from '../../common/authenticated-request'
@@ -28,9 +29,9 @@ export class MeetingRoomsService {
   }
   private admin(u: AuthenticatedUser) { if (u.role !== UserRole.Admin) throw new ForbiddenException('Admin access required') }
   private async ownEmployee(m: EntityManager, u: AuthenticatedUser) {
-    const matches = await m.getRepository(Collaborator).createQueryBuilder('e').where('LOWER(e.email) = LOWER(:email)', {email:u.email}).getMany()
-    if (matches.length !== 1) throw new BadRequestException('A unique existing employee profile must be linked to your account email')
-    return matches[0]
+    const employee = await uniqueEmailMatch(m.getRepository(Collaborator), u.email)
+    if (!employee) throw new BadRequestException('A unique existing employee profile must be linked to your account email')
+    return employee
   }
   private async team(m: EntityManager, e: Collaborator, u: AuthenticatedUser, requesterUserId: number) {
     if (u.role !== UserRole.InventoryManager || e.responsibleManagerId !== u.id || requesterUserId === u.id) return false
@@ -138,8 +139,8 @@ export class MeetingRoomsService {
     if(employeeId) {
       const e=await m.findOneBy(Collaborator,{id:employeeId})
       if(!e) throw new NotFoundException('Employee profile not found')
-      const account=await m.getRepository(User).createQueryBuilder('u').where('LOWER(u.email) = LOWER(:email)',{email:e.email}).getOne()
-      if(u.role!==UserRole.Admin && e.email.toLowerCase()!==u.email.toLowerCase() && !(account && await this.team(m,e,u,account.id))) throw new ForbiddenException()
+      const account=await uniqueEmailMatch(m.getRepository(User),e.email)
+      if(u.role!==UserRole.Admin && emailKey(e.email)!==emailKey(u.email) && !(account && await this.team(m,e,u,account.id))) throw new ForbiddenException()
     }
     const rows=await m.find(MeetingRoomReservation,{...(employeeId ? {where:{employeeId}} : {}),order:{startAt:'DESC'}})
     const result=[] as object[]

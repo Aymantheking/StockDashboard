@@ -1,5 +1,6 @@
 import {
   Column,
+  Index,
   CreateDateColumn,
   Entity,
   PrimaryGeneratedColumn,
@@ -24,6 +25,7 @@ export enum EmailVerificationStatus {
 }
 
 @Entity("users")
+@Index("UQ_users_normalized_email", { synchronize: false })
 export class User {
   @PrimaryGeneratedColumn()
   id: number

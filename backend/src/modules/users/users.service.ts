@@ -1,3 +1,5 @@
+import { emailKey, normalizedEmail, uniqueEmailMatch } from "../../common/email-identity"
+import { inventoryTransaction } from "../../common/inventory-transaction"
 import {
   BadRequestException,
   Injectable,
@@ -43,9 +45,7 @@ export class UsersService {
   }
 
   async findByEmail(email: string) {
-    return this.usersRepository.findOne({
-      where: { email: email.toLowerCase().trim() },
-    })
+    return uniqueEmailMatch(this.usersRepository, emailKey(email))
   }
 
   async findById(id: number) {
@@ -58,10 +58,14 @@ export class UsersService {
     return user
   }
 
-  async create(input: CreateUserInput) {
+  async create(input: CreateUserInput): Promise<User> {
+    if (!this.usersRepository.manager.queryRunner?.isTransactionActive) return inventoryTransaction(this.usersRepository.manager, manager => {
+      const scoped = new UsersService(manager.getRepository(User), this.notificationsService.withManager(manager))
+      return scoped.create(input)
+    })
     this.validate(input)
 
-    const email = input.email.toLowerCase().trim()
+    const email = normalizedEmail(input.email)
     const existingUser = await this.findByEmail(email)
 
     if (existingUser) {
@@ -81,7 +85,9 @@ export class UsersService {
         input.emailVerificationStatus || EmailVerificationStatus.Verified,
     })
 
-    const savedUser = await this.usersRepository.save(user)
+    let savedUser: User
+    try { savedUser = await this.usersRepository.save(user) }
+    catch (error) { if ((error as {code?:string}).code === "23505") throw new BadRequestException("Email is already registered"); throw error }
     if (
       savedUser.emailVerificationStatus === EmailVerificationStatus.Pending
     ) {
@@ -103,6 +109,7 @@ export class UsersService {
     emailVerificationStatus: EmailVerificationStatus,
     verificationComment = ""
   ) {
+    if (typeof verificationComment !== "string" || verificationComment.length > 2000) throw new BadRequestException("Verification comment is invalid")
     if (!Object.values(EmailVerificationStatus).includes(emailVerificationStatus)) {
       throw new BadRequestException("Email verification status is invalid")
     }
@@ -159,15 +166,15 @@ export class UsersService {
   }
 
   private validate(input: CreateUserInput) {
-    if (!input.name?.trim()) {
+    if (typeof input.name !== "string" || !input.name.trim() || input.name.length > 200) {
       throw new BadRequestException("Name is required")
     }
 
-    if (!input.email?.trim()) {
+    if (!emailKey(input.email)) {
       throw new BadRequestException("Email is required")
     }
 
-    if (!input.password || input.password.length < 6) {
+    if (typeof input.password !== "string" || input.password.length < 6 || Buffer.byteLength(input.password, "utf8") > 72) {
       throw new BadRequestException("Password must be at least 6 characters")
     }
 

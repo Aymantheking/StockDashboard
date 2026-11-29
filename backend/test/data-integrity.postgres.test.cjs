@@ -10,7 +10,7 @@ test('data integrity: migration compatibility, stock conservation, rollback and 
  let source,created=false
  try{
  await control.connect();await control.query(`CREATE DATABASE "${database}"`);created=true
- source=new DataSource({type:'postgres',...cfg,database,entities:[__dirname+'/../dist/modules/**/*.entity.js'],migrations,synchronize:false});await source.initialize();await source.runMigrations()
+ source=new DataSource({type:'postgres',...cfg,database,entities:[__dirname+'/../dist/modules/**/*.entity.js'],migrations:[...migrations,require('../dist/database/migrations/1795100000000-UniqueNormalizedUserEmail').UniqueNormalizedUserEmail1795100000000],synchronize:false});await source.initialize();await source.runMigrations()
  const m=source.manager,r=entity=>m.getRepository(entity)
  const admin=await m.save(User,m.create(User,{name:'Integrity Admin',email:'integrity@example.test',passwordHash:'isolated-fixture',role:'Admin',division:'Admin',group:'Group 1',emailVerificationStatus:'Verified'}))
  const person=await m.save(Collaborator,m.create(Collaborator,{name:'Integrity Employee',email:'employee@example.test',division:'Division 1',group:'Group 1',role:'Engineer'}))
@@ -144,6 +144,12 @@ test('data integrity: migration compatibility, stock conservation, rollback and 
    const table=await q.getTable('notification_seen');assert.deepEqual(table.indices.find(index=>index.name==='integrity_reordered_unique').columnNames,['notificationKey','userId'])
    await new migrations[0]().up(q)
    await q.query('DROP INDEX integrity_reordered_unique')
+   q.loadedTables=[]
+   await assert.rejects(new migrations[0]().up(q),/required uniqueness missing/)
+   await q.query('CREATE INDEX integrity_nonunique ON notification_seen ("notificationKey", "userId")')
+   q.loadedTables=[]
+   await assert.rejects(new migrations[0]().up(q),/required uniqueness missing/)
+   await q.query('DROP INDEX integrity_nonunique')
    await q.query('CREATE UNIQUE INDEX integrity_partial_unique ON notification_seen ("notificationKey", "userId") WHERE "userId">0')
    q.loadedTables=[]
    await assert.rejects(new migrations[0]().up(q),/required uniqueness missing/)
@@ -152,6 +158,23 @@ test('data integrity: migration compatibility, stock conservation, rollback and 
    q.loadedTables=[]
    await assert.rejects(new migrations[0]().up(q),/required uniqueness missing/)
   }finally{await q.rollbackTransaction();await q.release()}
+ })
+ await t.test('legacy notification uniqueness rejects a real invalid concurrent unique index',async()=>{
+  const q=source.createQueryRunner();await q.connect()
+  try{
+   await q.query('DROP INDEX "IDX_d4ccb96c7fb0c8d9b69a8ab24a"')
+   await q.query(`INSERT INTO notification_seen ("userId","notificationKey") VALUES (999999,'invalid-index-fixture'),(999999,'invalid-index-fixture')`)
+   await assert.rejects(q.query('CREATE UNIQUE INDEX CONCURRENTLY integrity_invalid_unique ON notification_seen ("notificationKey","userId")'),error=>error.code==='23505')
+   const [index]=await q.query("SELECT indisvalid FROM pg_index WHERE indexrelid='integrity_invalid_unique'::regclass")
+   assert.equal(index.indisvalid,false)
+   q.loadedTables=[]
+   await assert.rejects(new migrations[0]().up(q),/required uniqueness missing/)
+  }finally{
+   await q.query('DROP INDEX IF EXISTS integrity_invalid_unique')
+   await q.query(`DELETE FROM notification_seen WHERE "userId"=999999 AND "notificationKey"='invalid-index-fixture'`)
+   await q.query('CREATE UNIQUE INDEX "IDX_d4ccb96c7fb0c8d9b69a8ab24a" ON notification_seen ("userId","notificationKey")')
+   await q.release()
+  }
  })
  await t.test('additive notification enum label ordering is compatible but missing labels are rejected',async()=>{
   const labels=(await m.query(`SELECT enumlabel FROM pg_enum WHERE enumtypid='notifications_type_enum'::regtype ORDER BY enumsortorder`)).map(row=>row.enumlabel)

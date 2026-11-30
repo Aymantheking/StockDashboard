@@ -106,10 +106,14 @@ frontend/src/
 
 `app/App.tsx` is the small application entry component. `routes.tsx` owns the
 role-aware page list. `layout/` contains the fixed header, collapsible sidebar,
-and application shell. `StockDashboardApp.tsx` is the compatibility
-orchestration container for global state and the remaining workflow composition;
-feature logic can be moved from it incrementally without changing APIs or
-behavior.
+and application shell. `StockDashboardApp.tsx` owns the authenticated session,
+role-gated startup, page composition and cross-feature refresh coordination.
+It also owns the shared request and analytics snapshots. Session-scoped hooks
+own navigation and notification highlighting (`useAppNavigation`), notification
+data and commands (`useNotificationSummary`), parts, reservations and employee
+data (`useStockData`), purchases and suppliers (`useProcurementData`), and
+server settings and users (`useSettingsData`). Each hook is mounted inside the
+authenticated application instance and uses its existing session transport.
 
 ### `shared/`
 
@@ -128,22 +132,36 @@ behavior.
 
 - `auth`: login/signup UI, auth endpoint helper, and authenticated-user types.
 - `dashboard`: statistic cards and dashboard analytics presentation.
-- `inventory`: part listing, stock controls, purchase-from-inventory actions,
-  and active services under `services/api/`.
-- `requests`: part requests, missing-item requests, approval/rejection,
-  details, and return reports.
-- `reservations`: reservation creation, borrowing, return declaration, and
-  return confirmation.
-- `purchases`: purchase types, priority/status workflow, procurement details,
-  reports, and purchase API boundary.
-- `collaborators`: collaborator administration, ratings, and rating history.
+- `inventory`: part listing, filters, stock controls and mutation coordination
+  in `InventoryPage`. Feature dialogs own edit, detail, purchase and request
+  form state. `inventoryWorkflow.ts` holds inventory defaults, status and error
+  interpretation.
+- `requests`: the manager queue (`RequestsPage`) and personal queue
+  (`MyRequestsPage`) own their filters and workflow commands. Feature dialogs
+  own missing-item, decisions, detail and return input. `requestWorkflow.ts`
+  contains shared request selectors and action labels.
+- `reservations`: reservation/borrowing orchestration and its edit dialog.
+  It uses the request feature's return and detail dialogs where the
+  interaction is equivalent.
+- `purchases`: procurement filters, decisions and receipt orchestration in
+  `PurchasesPage`, supplier and price inputs in `PurchaseModal`, and list export
+  formatting in `exportPurchaseList.ts`.
+- `collaborators`: collaborator administration and Office profile integration,
+  with distinct employee edit and rating history dialogs.
 - `suppliers`: supplier CRUD and supplier selection for purchases.
-- `analytics`: charts, tables and downloadable PDF report.
-- `settings`: low-stock threshold, manager assignments, and user verification.
-- `notifications`: notification types and dropdown UI; root orchestration
-  loads the notification API.
+- `analytics`: charts and tables in `AnalyticsPage`; PDF preparation and
+  download in `downloadAnalyticsPdf.ts`.
+- `settings`: manager assignments and user verification in `SettingsPage`;
+  configuration drafts and saves in `useSettingsDraft`; category and location
+  editors in `SettingsListSection`. Saved state is reloaded from the server.
+- `notifications`: notification types and dropdown UI composed by the root.
 - `office`: interactive map, assignments, full on-site/hybrid schedules,
   workspace requests, meeting-room reservations and employee profile integration.
+
+Inventory date limits use a UTC calendar day. Request records retain
+calendar-only contract dates and timestamp presentation uses browser-local
+formatting. Office resolves the business day in Africa/Casablanca and performs
+date-only recurrence arithmetic separately from meeting times.
 
 Important reusable components include:
 

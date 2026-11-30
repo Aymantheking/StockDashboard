@@ -1,3 +1,4 @@
+import { exportPurchaseListPdf, exportPurchaseListXlsx } from "./exportPurchaseList"
 import { WorkflowStatusBadge } from "../../shared/components/WorkflowStatusBadge"
 import { defaultInventoryCategories as partCategories } from "../settings/settingsDefaults"
 import { divisions } from "../../shared/types/organization"
@@ -13,9 +14,6 @@ import {
   Truck,
   XCircle,
 } from "lucide-react"
-import { jsPDF } from "jspdf"
-import autoTable from "jspdf-autotable"
-import * as XLSX from "xlsx-js-style"
 import type { ApiFetch } from "../../shared/api/apiClient"
 import { endpoints } from "../../shared/api/endpoints"
 import { BulkActionBar as BulkToolbar } from "../../shared/components/BulkActionBar"
@@ -34,33 +32,20 @@ import {
 } from "../../shared/hooks/useFilters"
 import { usePageSelection } from "../../shared/hooks/usePageSelection"
 import { getPageItems } from "../../shared/hooks/usePagination"
-import type { Division } from "../../shared/types/organization"
-import { getTodayDate, isPastDate } from "../../shared/utils/formatDate"
-import {
-  addPdfHeaderLogo,
-  loadLogoDataUrl,
-} from "../../shared/utils/downloadReports"
+import { getTodayDate } from "../../shared/utils/formatDate"
 import { isHighlightTarget } from "../../shared/utils/navigation"
 import type { AuthUser } from "../auth/authTypes"
 import type { Supplier } from "../suppliers/suppliersTypes"
-import { PrioritySelector } from "./PrioritySelector"
 import {
   createPurchaseReportPdf,
   downloadPurchaseReportXlsx,
   getPurchaseReceiveMissingFields,
 } from "./PurchaseReportModal"
-import type { Purchase, PurchasePriority, PurchaseStatus } from "./purchasesTypes"
+import type { Purchase, PurchaseStatus } from "./purchasesTypes"
+import { PurchaseModal } from "./PurchaseModal"
 
 const PURCHASES_API_URL = endpoints.purchases
 
-function withoutSupplierName(contact: string, supplierName: string) {
-  const normalizedContact = contact.trim()
-  const normalizedName = supplierName.trim()
-  if (!normalizedContact || !normalizedName) {
-    return normalizedContact
-  }
-  return normalizedContact.replace(new RegExp(`^${normalizedName}\\s*[-:,]?\\s*`, "i"), "")
-}
 export function PurchasesPage({
   purchases,
   suppliers,
@@ -376,103 +361,6 @@ export function PurchasesPage({
     doc.save(`purchase-report-${purchase.id}.pdf`)
   }
 
-  async function exportPurchaseListPdf() {
-    const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" })
-    try {
-      const logo = await loadLogoDataUrl()
-      addPdfHeaderLogo(doc, logo, { top: 8 })
-    } catch {
-      // The export remains usable if the logo cannot be loaded.
-    }
-    doc.setTextColor(78, 45, 140)
-    doc.setFontSize(18)
-    doc.text("Scalian Inventory System - Purchase List", 14, 30)
-    doc.setTextColor(36, 32, 56)
-    autoTable(doc, {
-      startY: 36,
-      head: [[
-        "ID",
-        "Item",
-        "Category",
-        "Reference",
-        "Qty",
-        "Criticality",
-        "Division",
-        "Supplier",
-        "Total",
-        "Arrival",
-        "Status",
-      ]],
-      body: filteredPurchases.map((purchase) => [
-        purchase.id,
-        purchase.itemName,
-        purchase.category,
-        purchase.reference || "-",
-        purchase.quantity,
-        purchase.priority,
-        purchase.division,
-        purchase.supplierName || "-",
-        purchase.totalPrice,
-        purchase.expectedArrivalDate || "-",
-        purchase.status,
-      ]),
-      theme: "grid",
-      styles: { fontSize: 8, cellPadding: 2 },
-      headStyles: { fillColor: [78, 45, 140], textColor: [255, 255, 255] },
-    })
-    doc.save(`purchase-list-${getTodayDate()}.pdf`)
-  }
-
-  function exportPurchaseListXlsx() {
-    const exportRows = filteredPurchases.map((purchase) => ({
-        ID: purchase.id,
-        Item: purchase.itemName,
-        Category: purchase.category,
-        Manufacturer: purchase.manufacturer,
-        Reference: purchase.reference,
-        Quantity: purchase.quantity,
-        Criticality: purchase.priority,
-        Division: purchase.division,
-        Supplier: purchase.supplierName,
-        "Supplier contact": purchase.supplierContact,
-        "Unit price": purchase.unitPrice,
-        "Total price": purchase.totalPrice,
-        "Expected arrival": purchase.expectedArrivalDate,
-        "Received date": purchase.receivedDate,
-        Status: purchase.status,
-        Reason: purchase.reason,
-        "Admin comment": purchase.adminComment,
-        "Created by": getCreatedBy(purchase),
-        "Created at": purchase.createdAt,
-        "Updated at": purchase.updatedAt,
-      }))
-    const worksheet = XLSX.utils.aoa_to_sheet([
-      ["Scalian Inventory System - Purchase List"],
-      ["Generated date", new Date().toLocaleString()],
-    ])
-    XLSX.utils.sheet_add_json(worksheet, exportRows, { origin: "A3" })
-    worksheet["!merges"] = [XLSX.utils.decode_range("A1:S1")]
-    worksheet.A1.s = {
-      font: { bold: true, sz: 16, color: { rgb: "FFFFFF" } },
-      fill: { fgColor: { rgb: "4E2D8C" } },
-      alignment: { horizontal: "center", vertical: "center" },
-    }
-    worksheet["!rows"] = [{ hpt: 28 }, { hpt: 20 }]
-    const sheetRange = XLSX.utils.decode_range(worksheet["!ref"] || "A1:A1")
-    for (let column = sheetRange.s.c; column <= sheetRange.e.c; column += 1) {
-      const headerCell = worksheet[XLSX.utils.encode_cell({ r: 2, c: column })]
-      if (headerCell) {
-        headerCell.s = {
-          font: { bold: true, color: { rgb: "FFFFFF" } },
-          fill: { fgColor: { rgb: "4E2D8C" } },
-          alignment: { horizontal: "center", vertical: "center" },
-        }
-      }
-    }
-    const workbook = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(workbook, worksheet, "Purchases")
-    XLSX.writeFile(workbook, `purchase-list-${getTodayDate()}.xlsx`)
-  }
 
   return (
     <>
@@ -485,14 +373,14 @@ export function PurchasesPage({
         </div>
         <div className="flex flex-wrap gap-2">
           <button
-            onClick={exportPurchaseListPdf}
+            onClick={() => exportPurchaseListPdf(filteredPurchases)}
             className="inline-flex items-center gap-2 rounded border px-4 py-2 font-semibold"
           >
             <FileText className="h-4 w-4" />
             Export PDF
           </button>
           <button
-            onClick={exportPurchaseListXlsx}
+            onClick={() => exportPurchaseListXlsx(filteredPurchases, getCreatedBy)}
             className="inline-flex items-center gap-2 rounded border px-4 py-2 font-semibold"
           >
             <Download className="h-4 w-4" />
@@ -900,340 +788,3 @@ export function PurchasesPage({
     </>
   )
 }
-
-function PurchaseModal({
-  purchase,
-  suppliers,
-  currentUser,
-  onClose,
-  onSave,
-  validationErrors = [],
-}: {
-  purchase: Purchase | null
-  suppliers: Supplier[]
-  currentUser: AuthUser
-  onClose: () => void
-  onSave: (purchase: Partial<Purchase>) => void
-  validationErrors?: string[]
-}) {
-  const [form, setForm] = useState({
-    itemName: purchase?.itemName || "",
-    category: purchase?.category || partCategories[0],
-    manufacturer: purchase?.manufacturer || "",
-    reference: purchase?.reference || "",
-    quantity: purchase?.quantity || 1,
-    reason: purchase?.reason || "",
-    priority: purchase?.priority || ("Medium" as PurchasePriority),
-    division:
-      purchase?.division ||
-      currentUser.managedDivision ||
-      currentUser.division ||
-      ("Division 1" as Division),
-    supplierName: purchase?.supplierName || "",
-    supplierContact: withoutSupplierName(
-      purchase?.supplierContact || "",
-      purchase?.supplierName || ""
-    ),
-    unitPrice: purchase?.unitPrice || 0,
-    totalPrice: purchase?.totalPrice || 0,
-    expectedArrivalDate: purchase?.expectedArrivalDate || "",
-    adminComment: purchase?.adminComment || "",
-  })
-  const isAdmin = currentUser.role === "Admin"
-  const isOwner = purchase?.requestedById === currentUser.id
-  const isAdminEditableStatus =
-    !purchase ||
-    ["Pending", "Approved", "Ordered", "In Transit"].includes(purchase.status)
-  const isManagerEditableStatus =
-    !purchase || (isOwner && purchase.status === "Pending")
-  const canEditCoreIdentity =
-    !purchase?.sourcePartId &&
-    (!purchase || (isAdmin && isAdminEditableStatus))
-  const canEditQuantity =
-    !purchase ||
-    (isAdmin && isAdminEditableStatus) ||
-    (!isAdmin && isManagerEditableStatus)
-  const canEditReasonPriority =
-    !purchase ||
-    (isAdmin && isAdminEditableStatus) ||
-    (!isAdmin && isManagerEditableStatus)
-  const canEditAdminFields = isAdmin && isAdminEditableStatus
-  const hasInvalidQuantity = form.quantity <= 0
-  const hasPastExpectedArrivalDate = isPastDate(form.expectedArrivalDate)
-
-  function updateField(field: keyof typeof form, value: string | number) {
-    const nextForm = { ...form, [field]: value }
-    if (field === "quantity" || field === "unitPrice") {
-      nextForm.totalPrice =
-        Number(nextForm.quantity || 0) * Number(nextForm.unitPrice || 0)
-    }
-    setForm(nextForm)
-  }
-
-  function handleSupplierChange(supplierName: string) {
-    const supplier = suppliers.find((item) => item.name === supplierName)
-    setForm({
-      ...form,
-      supplierName,
-      supplierContact: supplier
-        ? [supplier.contactPerson, supplier.email, supplier.phone]
-          .filter(Boolean)
-          .join(" / ")
-        : "",
-    })
-  }
-
-  function submitPurchase() {
-    if (isAdmin || !purchase) {
-      onSave(form)
-      return
-    }
-
-    onSave({
-      quantity: form.quantity,
-      reason: form.reason,
-      priority: form.priority,
-    })
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-lg bg-white p-6 shadow-xl">
-        <h3 className="text-2xl font-bold">
-          {purchase ? "Edit Purchase Request" : "New Purchase Request"}
-        </h3>
-        {validationErrors.length > 0 && (
-          <div className="mt-4 rounded border border-red-200 bg-red-50 px-4 py-3 text-red-700">
-            <p className="font-semibold">
-              Complete these fields before marking the purchase Received:
-            </p>
-            <ul className="mt-2 list-disc pl-5 text-sm">
-              {validationErrors.map((field) => (
-                <li key={field}>{field}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className="space-y-1">
-            <span className="text-sm font-semibold text-gray-700">Item name</span>
-            <input
-              value={form.itemName}
-              onChange={(event) => updateField("itemName", event.target.value)}
-              readOnly={!canEditCoreIdentity}
-              className="w-full rounded border px-4 py-2 read-only:cursor-not-allowed read-only:bg-gray-100 read-only:text-gray-600"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-sm font-semibold text-gray-700">Category</span>
-            <select
-              value={form.category}
-              onChange={(event) => updateField("category", event.target.value)}
-              disabled={!canEditCoreIdentity}
-              className="w-full rounded border px-4 py-2 disabled:cursor-not-allowed disabled:bg-gray-100 disabled:text-gray-600"
-            >
-              {partCategories.map((category) => (
-                <option key={category}>{category}</option>
-              ))}
-            </select>
-          </label>
-          <label className="space-y-1">
-            <span className="text-sm font-semibold text-gray-700">
-              Manufacturer
-            </span>
-            <input
-              value={form.manufacturer}
-              onChange={(event) => updateField("manufacturer", event.target.value)}
-              readOnly={!canEditCoreIdentity}
-              className="w-full rounded border px-4 py-2 read-only:cursor-not-allowed read-only:bg-gray-100 read-only:text-gray-600"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-sm font-semibold text-gray-700">Reference</span>
-            <input
-              value={form.reference}
-              onChange={(event) => updateField("reference", event.target.value)}
-              readOnly={!canEditCoreIdentity}
-              className="w-full rounded border px-4 py-2 read-only:cursor-not-allowed read-only:bg-gray-100 read-only:text-gray-600"
-            />
-          </label>
-          <label className="space-y-1">
-            <span className="text-sm font-semibold text-gray-700">
-              Quantity requested
-            </span>
-            <input
-              type="number"
-              min={1}
-              value={form.quantity}
-              readOnly={!canEditQuantity}
-              onChange={(event) =>
-                updateField("quantity", Number(event.target.value))
-              }
-              className="w-full rounded border px-4 py-2 read-only:cursor-not-allowed read-only:bg-gray-100 read-only:text-gray-600"
-            />
-          </label>
-          <div className="space-y-2">
-            <span className="text-sm font-semibold text-gray-700">
-              Criticality
-            </span>
-            <PrioritySelector
-              value={form.priority}
-              disabled={!canEditReasonPriority}
-              onChange={(priority) =>
-                updateField("priority", priority)
-              }
-            />
-          </div>
-          {canEditAdminFields && (
-            <label className="space-y-1">
-              <span className="text-sm font-semibold text-gray-700">Division</span>
-              <select
-                value={form.division}
-                onChange={(event) =>
-                  updateField("division", event.target.value as Division)
-                }
-                className="w-full rounded border px-4 py-2"
-              >
-                {divisions.map((divisionName) => (
-                  <option key={divisionName}>{divisionName}</option>
-                ))}
-              </select>
-            </label>
-          )}
-          {canEditAdminFields && (
-            <>
-              <label className="space-y-1">
-                <span className="text-sm font-semibold text-gray-700">
-                  Supplier
-                </span>
-                <select
-                  value={form.supplierName}
-                  onChange={(event) => handleSupplierChange(event.target.value)}
-                  className="w-full rounded border px-4 py-2"
-                >
-                  <option value="">No supplier selected yet</option>
-                  {suppliers.map((supplier) => (
-                    <option key={supplier.id} value={supplier.name}>
-                      {supplier.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="text-sm font-semibold text-gray-700">
-                  Supplier contact
-                </span>
-                <input
-                  value={form.supplierContact}
-                  onChange={(event) =>
-                    updateField("supplierContact", event.target.value)
-                  }
-                  className="w-full rounded border px-4 py-2"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-sm font-semibold text-gray-700">
-                  Unit price
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.unitPrice}
-                  onChange={(event) =>
-                    updateField("unitPrice", Number(event.target.value))
-                  }
-                  className="w-full rounded border px-4 py-2"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-sm font-semibold text-gray-700">
-                  Total price
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.totalPrice}
-                  onChange={(event) =>
-                    updateField("totalPrice", Number(event.target.value))
-                  }
-                  className="w-full rounded border px-4 py-2"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-sm font-semibold text-gray-700">
-                  Expected arrival date
-                </span>
-                <input
-                  type="date"
-                  min={getTodayDate()}
-                  value={form.expectedArrivalDate}
-                  onChange={(event) =>
-                    updateField("expectedArrivalDate", event.target.value)
-                  }
-                  className="w-full rounded border px-4 py-2"
-                />
-              </label>
-            </>
-          )}
-          <label className="space-y-1 sm:col-span-2">
-            <span className="text-sm font-semibold text-gray-700">
-              Request reason
-            </span>
-            <textarea
-              value={form.reason}
-              onChange={(event) => updateField("reason", event.target.value)}
-              readOnly={!canEditReasonPriority}
-              className="min-h-24 w-full rounded border px-4 py-2 read-only:cursor-not-allowed read-only:bg-gray-100 read-only:text-gray-600"
-            />
-          </label>
-          {canEditAdminFields && (
-            <label className="space-y-1 sm:col-span-2">
-              <span className="text-sm font-semibold text-gray-700">
-                Admin comment
-              </span>
-              <textarea
-                value={form.adminComment}
-                onChange={(event) =>
-                  updateField("adminComment", event.target.value)
-                }
-                className="min-h-20 w-full rounded border px-4 py-2"
-              />
-            </label>
-          )}
-        </div>
-
-        {hasInvalidQuantity && (
-          <p className="mt-3 text-sm text-red-600">
-            Quantity must be greater than 0
-          </p>
-        )}
-        {hasPastExpectedArrivalDate && (
-          <p className="mt-3 text-sm text-red-600">
-            Date cannot be in the past
-          </p>
-        )}
-
-        <div className="mt-6 flex justify-end gap-3">
-          <button onClick={onClose} className="rounded border px-4 py-2">
-            Cancel
-          </button>
-          <button
-            onClick={submitPurchase}
-            disabled={
-              !form.itemName ||
-              !form.category ||
-              !form.reason ||
-              hasInvalidQuantity ||
-              hasPastExpectedArrivalDate
-            }
-            className="rounded bg-yellow-400 px-4 py-2 font-semibold text-black disabled:opacity-60"
-          >
-            Save
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
-

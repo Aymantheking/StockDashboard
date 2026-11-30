@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type {
   NotificationItemSummary,
   NotificationSummary,
@@ -12,6 +12,7 @@ export function useAppNavigation(markNotificationSeen: (id: string) => Promise<v
     targetId?: number
   } | null>(null)
   const [isNotificationOpen, setIsNotificationOpen] = useState(false)
+  const notificationScroll = useRef<number | undefined>(undefined)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
     () => localStorage.getItem("stockdashboard_sidebar_collapsed") === "true"
   )
@@ -22,6 +23,8 @@ export function useAppNavigation(markNotificationSeen: (id: string) => Promise<v
       String(isSidebarCollapsed)
     )
   }, [isSidebarCollapsed])
+
+  useEffect(() => () => window.clearTimeout(notificationScroll.current), [])
 
   function handleNotificationNavigate(item: NotificationItemSummary) {
     if (!item.isRead) {
@@ -35,7 +38,8 @@ export function useAppNavigation(markNotificationSeen: (id: string) => Promise<v
       targetId: item.targetId,
     })
 
-    window.setTimeout(() => {
+    window.clearTimeout(notificationScroll.current)
+    notificationScroll.current = window.setTimeout(() => {
       const targetElement =
         item.targetId !== undefined
           ? document.getElementById(

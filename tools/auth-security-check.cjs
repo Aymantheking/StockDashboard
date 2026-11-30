@@ -26,6 +26,8 @@ async function main(){
   assert.equal(await m.count(User),0,'Startup must not seed accounts')
   async function identity(name,role,managerId=null){const password=randomBytes(24).toString('base64url');const u=await m.save(User,m.create(User,{name,email:`${name.toLowerCase().replaceAll(' ','-')}@example.test`,passwordHash:await bcrypt.hash(password,4),role,division:role==='Admin'?'Admin':'Division 1',group:'Group 1',managedDivision:role==='Inventory Manager'?'Division 1':null,emailVerificationStatus:'Verified'}));const profile=await m.save(Collaborator,m.create(Collaborator,{name,email:u.email,role,division:u.division,group:'Group 1',responsibleManagerId:managerId}));return{employeeId:profile.id,user:app.get(UsersService).toPublicUser(u),password}}
   const admin=await identity('QA Security Admin','Admin'),manager=await identity('QA Security Manager','Inventory Manager'),member=await identity('QA Security Member','Collaborator',manager.user.id)
+  const {Notification}=backend(path.join(root,'backend/dist/modules/notifications/notification.entity'))
+  await m.save(Notification,m.create(Notification,{recipientUserId:admin.user.id,title:'QA navigation fixture',message:'Synthetic notification',type:'WorkspaceChanged',targetPage:'Inventory',targetSection:'Inventory',targetId:42}))
   const privateMarker='QA previous account private stock'
   await m.save(Part,m.create(Part,{name:privateMarker,category:'Tools',reference:'QA-AUTH-PRIVATE',assignedDivision:'Division 2',location:'Office',totalQuantity:1,availableQuantity:1,quantity:1}))
   process.env.VITE_API_URL=`${await app.getUrl()}/api`
@@ -44,7 +46,7 @@ async function main(){
    });await new Promise(resolve=>staticServer.listen(frontPort,'127.0.0.1',resolve));url=`http://127.0.0.1:${frontPort}/`
   }else{
    const {createServer}=await import(pathToFileURL(path.join(root,'frontend/node_modules/vite/dist/node/index.js')).href)
-   vite=await createServer({root:path.join(root,'frontend'),server:{host:'127.0.0.1',port:frontPort,strictPort:true}});await vite.listen();url=vite.resolvedUrls.local[0]
+   vite=await createServer({root:path.join(root,'frontend'),cacheDir:path.join(root,'.tmp/auth-security-vite-cache'),server:{host:'127.0.0.1',port:frontPort,strictPort:true}});await vite.listen();url=vite.resolvedUrls.local[0]
   }
   const debug=await port()
   chrome=spawn('C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--disable-gpu','--in-process-gpu','--no-sandbox','--disable-background-networking','--no-first-run',`--remote-debugging-port=${debug}`,`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:'ignore'})
@@ -71,7 +73,48 @@ async function main(){
    await evaluate(`(()=>{const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;for(const [element,value] of [[document.querySelector('form input:not([type])'),'QA Browser Registration'],[document.querySelector('input[type=email]'),'qa-browser-registration@scalian.com'],...[...document.querySelectorAll('input[type=password]')].map(element=>[element,${JSON.stringify(signupPassword)}])]){set.call(element,value);element.dispatchEvent(new Event('input',{bubbles:true}))}})()`)
    await click('Sign Up');await until("document.body.innerText.includes('administrator verification')")
   }
+  // Hold the body from the initial settings request past the save and reload.
+  await evaluate(`(() => {
+    const original = window.fetch
+    window.fetch = async function (input, init) {
+      if (!String(input).endsWith('/api/settings') || (init?.method && init.method !== 'GET')) return original.call(this, input, init)
+      const response = await original.call(this, input, init)
+      const oldSettings = await response.json()
+      window.fetch = original
+      response.json = () => new Promise(resolve => {
+        window.qaReleaseSettings = () => resolve(oldSettings)
+      })
+      return response
+    }
+  })()`)
   await login(admin)
+  await until("typeof window.qaReleaseSettings === 'function'")
+  await click('Settings')
+  await until("document.querySelector('input[type=number]')")
+  await evaluate(`(() => {
+    const threshold = document.querySelector('input[type=number]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(threshold, '6')
+    threshold.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  await click('Save Threshold')
+  await until("document.body.innerText.includes('Low stock threshold saved.')")
+  await evaluate("window.qaReleaseSettings(); delete window.qaReleaseSettings")
+  await click('Inventory')
+  await until("document.body.innerText.includes('low stock threshold 6')")
+  await click('+ Add Part')
+  await until("document.querySelector('.fixed.z-50 label input')")
+  await evaluate(`(() => {
+    const input = document.querySelector('.fixed.z-50 label input')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Discard this draft')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  assert.equal(await evaluate("document.querySelector('.fixed.z-50 label input').value"),'Discard this draft')
+  await click('Cancel')
+  await until("!document.querySelector('.fixed.z-50 label input')")
+  await click('+ Add Part')
+  assert.equal(await evaluate("document.querySelector('.fixed.z-50 label input').value"),'')
+  await click('Cancel')
+  await click('Dashboard')
   if(staticMode){
    const downloads=path.join(out,'downloads');fs.mkdirSync(downloads,{recursive:true});await send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads,eventsEnabled:true})
    async function browserApi(endpoint,method,body){return evaluate(`fetch('/api'+${JSON.stringify(endpoint)},{method:${JSON.stringify(method)},headers:{'Content-Type':'application/json',Authorization:'Bearer '+localStorage.getItem('stockdashboard_token')},body:${JSON.stringify(JSON.stringify(body))}}).then(async r=>({status:r.status,data:await r.json()}))`)}
@@ -100,6 +143,40 @@ async function main(){
   await call('Page.reload');await signedOut()
   await call('Page.navigate',{url:url+'?page=Office%20Map'});await signedOut()
   console.log('Dashboard/notifications logout, refresh and protected-content checks passed')
+  await login(admin)
+  await evaluate("document.querySelector('[title=Notifications]').click()")
+  await until("document.body.innerText.includes('QA navigation fixture')")
+  await evaluate(`(() => {
+    const schedule = window.setTimeout, cancel = window.clearTimeout
+    let delayedScroll
+    const testTimer = schedule(() => {}, 30000)
+    window.setTimeout = (callback, delay, ...args) => {
+      if (delay !== 100) return schedule(callback, delay, ...args)
+      delayedScroll = callback
+      return testTimer
+    }
+    window.clearTimeout = timer => {
+      if (timer === testTimer) delayedScroll = undefined
+      cancel(timer)
+    }
+    const notification = [...document.querySelectorAll('button p')].find(p => p.textContent === 'QA navigation fixture')
+    notification.closest('button').click()
+    window.setTimeout = schedule
+    if (!delayedScroll) throw Error('Expected notification scroll to be scheduled')
+    window.qaFlushNotificationScroll = () => {
+      const wasPending = Boolean(delayedScroll)
+      delayedScroll?.()
+      cancel(testTimer)
+      window.clearTimeout = cancel
+      return wasPending
+    }
+  })()`)
+  await until("document.body.innerText.includes('low stock threshold 6')")
+  await logout()
+  await login(member)
+  assert.equal(await evaluate("window.qaFlushNotificationScroll()"),false,'The old account retained a notification scroll after logout')
+  await logout()
+  console.log('Settings refresh ordering and notification navigation cleanup passed')
   await login(admin);await click('Office Map');await until("document.querySelector('[data-space-id=\"WS-001\"]')");await logout();await screenshot('after-office-logout.png')
   await call('Fetch.enable',{patterns:[{urlPattern:'*/api/parts',requestStage:'Request'}]});await login(admin)
   for(let i=0;i<100&&!paused.length;i++)await wait(100)

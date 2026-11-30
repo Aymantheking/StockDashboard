@@ -1,6 +1,6 @@
 import { defaultSettings } from "../features/settings/settingsDefaults"
 import type { AuthSession } from "../features/auth/authSession"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { endpoints } from "../shared/api/endpoints"
 import type { AppSettings } from "../features/settings/settingsTypes"
 import type { AuthUser } from "../features/auth/authTypes"
@@ -14,6 +14,7 @@ export function useSettingsData(requestSession: AuthSession, role: AuthUser["rol
   const [appSettings, setAppSettings] = useState<AppSettings>(defaultSettings)
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const [settingsSuccess, setSettingsSuccess] = useState("")
+  const latestSettingsLoad = useRef(0)
   const apiFetch = requestSession.fetch
 
   async function loadUsers() {
@@ -39,6 +40,7 @@ export function useSettingsData(requestSession: AuthSession, role: AuthUser["rol
 
   async function loadSettings() {
     const isCurrent = requestSession.checkpoint()
+    const load = ++latestSettingsLoad.current
     try {
       setSettingsError(null)
       const response = await apiFetch(SETTINGS_API_URL)
@@ -48,6 +50,7 @@ export function useSettingsData(requestSession: AuthSession, role: AuthUser["rol
       }
 
       const data = (await response.json()) as Partial<AppSettings>
+      if (!isCurrent() || load !== latestSettingsLoad.current) return
       setAppSettings((current) => ({
         ...current,
         ...data,
@@ -60,7 +63,7 @@ export function useSettingsData(requestSession: AuthSession, role: AuthUser["rol
           : current.inventoryCategories,
       }))
     } catch {
-      if (!isCurrent()) return
+      if (!isCurrent() || load !== latestSettingsLoad.current) return
       setSettingsError("Failed to load settings")
     }
   }

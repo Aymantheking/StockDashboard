@@ -525,26 +525,28 @@ Implemented:
 - Employee Workspace & Equipment integration
 - Fixed/collapsible navigation and bulk table actions
 
-The frontend now has a small application entry, extracted layout, shared API and
-utility layers, shared table/modal controls, authentication and notification
-features, and analytics/dashboard presentation components. The compatibility
-orchestrator preserves the existing workflows while the remaining large page
-implementations can continue moving feature-by-feature.
+The frontend has an application entry, a session-scoped composition layer and
+feature-owned pages, forms and reports. The application hooks and request page
+extraction described in section 4 are implemented. The backend suite covers
+migration compatibility, identity, authorization, transaction rollback and
+concurrency against isolated PostgreSQL. The frontend suite and browser harnesses
+cover session isolation, representative workflows, Office rendering and exports.
+
+Development and production Compose builds and runtime behavior have been verified
+in isolated projects with synthetic accounts and separate database volumes.
+Production configuration includes explicit secrets, CORS and proxy trust,
+rate limits, request limits and compatible browser security headers. External
+TLS and production deployment require environment-specific verification.
 
 ## 12. Next Steps / Deployment
 
-1. Complete the final feature-page extraction from the compatibility
-   orchestrator and add component-level tests.
-2. Add backend unit/integration tests for stock and workflow invariants.
-3. Add frontend workflow tests for role-specific actions.
-4. Validate the existing multi-stage Dockerfiles and Compose deployment against
-   the supported runtime; Dockerization is already present.
-5. Review existing environment configuration, remove insecure deployment
-   defaults in a separately approved phase and establish secure secret handling.
-6. Build optimized production assets and configure reverse proxy/TLS.
-7. Add CI/CD for linting, builds, tests, migrations, and image publishing.
-8. Add database backup, monitoring, audit logging, and retention policies.
-9. Prepare company Software Center packaging and managed desktop deployment
+1. Configure and validate the external production reverse proxy and TLS for the
+   intended deployment environment.
+2. Add CI/CD for linting, builds, tests, migrations, and image publishing.
+3. Review existing duplicate employee identities before proposing a separately
+   authorized remediation.
+4. Establish database backup, monitoring, audit logging, and retention policies.
+5. Prepare company Software Center packaging and managed desktop deployment
    after the web production process is stable.
 
 
@@ -561,16 +563,17 @@ workspace history, attendance and borrowed equipment relationships.
 Meeting requests use 30-minute intervals within 06:00-20:00 Africa/Casablanca and
 any narrower room hours. Pending proposals do not reserve a room. Approved
 conflicts, maintenance, permissions, capacity and Casablanca offset handling are
-validated server-side. Assignment writes and meeting writes retain their existing
-advisory-lock/transaction boundaries. Legacy stock transaction/schema findings
-are not resolved by Phase 1 cleanup.
+validated server-side. Workspace and meeting writes use their existing
+advisory-lock and transaction boundaries. Phase 2B introduced the frozen legacy
+baseline, forward repairs, and transaction protections for stock workflows.
 
 The [root README](README.md) documents installation, development, build/test and
 Docker commands plus environment variables. Frontend build includes TypeScript
-checks; backend test builds first and uses isolated databases. Backend has no
-lint script. Existing frontend lint debt remains visible. The optional browser
-harness normally writes tracked QA evidence and must use an isolated output
-location when those artifacts must be preserved.
+checks. Backend integration tests create disposable fixture databases and
+require an isolated PostgreSQL connection. Backend unused-symbol checks run
+through TypeScript. The current frontend lint baseline is 31 errors and seven
+warnings. Browser runs write generated evidence to ignored paths and preserve
+the tracked Office references.
 
 Startup runs migrations and non-auth compatibility initialization. Phase 2B
 provides a frozen legacy baseline and forward workspace repair; synchronization

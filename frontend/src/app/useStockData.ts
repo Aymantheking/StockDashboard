@@ -53,6 +53,7 @@ export function useStockData(requestSession: AuthSession) {
 
   async function loadParts() {
     const isCurrent = requestSession.checkpoint()
+    if (!isCurrent()) return
     try {
       setIsLoadingParts(true)
       setPartsError(null)
@@ -69,6 +70,7 @@ export function useStockData(requestSession: AuthSession) {
 
   async function loadCollaborators() {
     const isCurrent = requestSession.checkpoint()
+    if (!isCurrent()) return
     try {
       setIsLoadingCollaborators(true)
       setCollaboratorsError(null)
@@ -84,6 +86,7 @@ export function useStockData(requestSession: AuthSession) {
 
   async function loadReservations() {
     const isCurrent = requestSession.checkpoint()
+    if (!isCurrent()) return
     try {
       setIsLoadingReservations(true)
       setReservationsError(null)

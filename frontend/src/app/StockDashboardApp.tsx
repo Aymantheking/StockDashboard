@@ -162,6 +162,7 @@ function AuthenticatedApp({ authToken, currentUser, onLogout }: { authToken: str
 
   async function loadRequests() {
     const isCurrent = requestSession.checkpoint()
+    if (!isCurrent()) return
     try {
       setIsLoadingRequests(true)
       setRequestsError(null)

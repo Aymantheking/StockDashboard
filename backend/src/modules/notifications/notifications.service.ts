@@ -1,3 +1,4 @@
+import { notificationEntities, CreateNotificationInput } from "./notification-input"
 import { emailKey, uniqueEmailMatch } from "../../common/email-identity"
 import { inventoryTransaction } from "../../common/inventory-transaction"
 import { Injectable, NotFoundException } from "@nestjs/common"
@@ -16,15 +17,7 @@ import {
 } from "../users/user.entity"
 import { Notification, NotificationType } from "./notification.entity"
 
-export type CreateNotificationInput = {
-  title: string
-  message: string
-  type: NotificationType
-  targetPage: string
-  targetSection?: string | null
-  targetId?: number | null
-  isActionable?: boolean
-}
+export type { CreateNotificationInput } from "./notification-input"
 
 @Injectable()
 export class NotificationsService {
@@ -229,25 +222,9 @@ export class NotificationsService {
     userIds: number[],
     input: CreateNotificationInput
   ) {
-    const uniqueIds = [...new Set(userIds)]
-    if (uniqueIds.length === 0) {
-      return []
-    }
-
-    return this.notificationsRepository.save(
-      uniqueIds.map((recipientUserId) =>
-        this.notificationsRepository.create({
-          recipientUserId,
-          title: input.title,
-          message: input.message,
-          type: input.type,
-          targetPage: input.targetPage,
-          targetSection: input.targetSection || null,
-          targetId: input.targetId || null,
-          isActionable: input.isActionable || false,
-        })
-      )
-    )
+    const notifications = notificationEntities(this.notificationsRepository, userIds, input)
+    if (!notifications.length) return []
+    return this.notificationsRepository.save(notifications)
   }
 
   private inInventoryTransaction = false

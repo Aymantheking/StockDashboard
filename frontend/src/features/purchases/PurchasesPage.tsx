@@ -1,3 +1,6 @@
+import { WorkflowStatusBadge } from "../../shared/components/WorkflowStatusBadge"
+import { defaultInventoryCategories as partCategories } from "../settings/settingsDefaults"
+import { divisions } from "../../shared/types/organization"
 import { useEffect, useRef, useState } from "react"
 import {
   CheckCircle,
@@ -49,28 +52,6 @@ import {
 import type { Purchase, PurchasePriority, PurchaseStatus } from "./purchasesTypes"
 
 const PURCHASES_API_URL = endpoints.purchases
-const partCategories = [
-  "Microprocessors",
-  "Microcontrollers",
-  "PCBs",
-  "Sensors",
-  "Actuators",
-  "Development Boards",
-  "Communication Modules",
-  "Connectors",
-  "Cables",
-  "Power Modules",
-  "Test Equipment",
-  "Tools",
-  "Other",
-]
-const divisions: Division[] = [
-  "Division 1",
-  "Division 2",
-  "Division 3",
-  "Division 4",
-  "Admin",
-]
 
 function withoutSupplierName(contact: string, supplierName: string) {
   const normalizedContact = contact.trim()
@@ -718,7 +699,7 @@ export function PurchasesPage({
                     </td>
                     <td className="px-2 py-3">{purchase.division}</td>
                     <td className="px-2 py-3">
-                      <PurchaseStatusBadge status={purchase.status} />
+                      <WorkflowStatusBadge variant="purchase" status={purchase.status} />
                     </td>
                     <td className="px-2 py-3">{purchase.supplierName || "-"}</td>
                     <td className="px-2 py-3">
@@ -917,27 +898,6 @@ export function PurchasesPage({
         />
       )}
     </>
-  )
-}
-
-function PurchaseStatusBadge({ status }: { status: PurchaseStatus }) {
-  const classes =
-    status === "Received"
-      ? "bg-green-100 text-green-800"
-    : status === "Cancelled"
-        ? "bg-gray-100 text-gray-800"
-        : status === "In Transit"
-          ? "bg-blue-100 text-blue-800"
-          : status === "Ordered"
-            ? "bg-[#EFEAFB] text-[#4E2D8C]"
-          : status === "Approved"
-            ? "bg-green-100 text-green-800"
-            : "bg-yellow-100 text-yellow-800"
-
-  return (
-    <span className={`rounded-full px-3 py-1 text-sm font-semibold ${classes}`}>
-      {status}
-    </span>
   )
 }
 

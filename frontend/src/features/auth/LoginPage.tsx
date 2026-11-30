@@ -1,3 +1,4 @@
+import { divisions, collaboratorGroups } from "../../shared/types/organization"
 import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react"
 import { getAuthEndpoint } from "./authApi"
 import type { AuthResponse } from "./authTypes"
@@ -6,8 +7,6 @@ import Logo from "../../assets/Logo.png"
 import loginBackground from "../../assets/Background.jpg"
 import signupBackground from "../../assets/Background2.jpg"
 
-const divisions: Division[] = ["Division 1", "Division 2", "Division 3", "Division 4", "Admin"]
-const collaboratorGroups: CollaboratorGroup[] = ["Group 1", "Group 2", "Group 3", "Group 4"]
 const registrationEmailDomain = "@scalian.com"
 export function LoginPage({
   authError,

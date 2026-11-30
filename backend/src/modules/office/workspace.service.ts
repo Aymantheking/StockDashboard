@@ -1,3 +1,4 @@
+import { notificationEntities } from "../notifications/notification-input"
 import { emailKey, uniqueEmailMatch } from "../../common/email-identity"
 import { assignmentDto, requestDto, decisionDto, workspaceInput as workspaceInputForPreview, WorkspaceInput } from "./workspace.dto"
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common"
@@ -136,7 +137,7 @@ export class WorkspaceService {
     await m.save(AssignmentAudit, m.create(AssignmentAudit, { assignmentId: a.id, actorId: u.id, action, snapshot: { ...a } }))
   }
   private async notify(m: EntityManager, ids: number[], title: string, message: string, targetId: number, actionable = false, targetPage = "Workspace Requests") {
-    for (const recipientUserId of new Set(ids)) await m.save(Notification, m.create(Notification, { recipientUserId, title, message, type: NotificationType.WorkspaceChanged, targetPage, targetId, isActionable: actionable }))
+    for (const notification of notificationEntities(m.getRepository(Notification), ids, { title, message, type: NotificationType.WorkspaceChanged, targetPage, targetId, isActionable: actionable })) await m.save(Notification, notification)
   }
   private async apply(m: EntityManager, e: Collaborator, input: any, u: AuthenticatedUser, notify = true) {
     const s = await this.validate(m, e, input, u, true)

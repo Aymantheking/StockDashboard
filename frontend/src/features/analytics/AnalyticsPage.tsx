@@ -1,3 +1,4 @@
+import { defaultInventoryCategories as categoryNames } from "../settings/settingsDefaults"
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
 import {
@@ -30,21 +31,6 @@ import {
 } from "../../shared/utils/downloadReports"
 
 const chartPalette = ["#4E2D8C", "#63D2B2", "#D0006F", "#A896D8", "#8B879B"]
-const categoryNames = [
-  "Microprocessors",
-  "Microcontrollers",
-  "PCBs",
-  "Sensors",
-  "Actuators",
-  "Development Boards",
-  "Communication Modules",
-  "Connectors",
-  "Cables",
-  "Power Modules",
-  "Test Equipment",
-  "Tools",
-  "Other",
-]
 const categoryColorMap = Object.fromEntries(
   categoryNames.map((category, index) => [
     category,

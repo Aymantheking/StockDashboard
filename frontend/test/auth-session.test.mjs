@@ -46,3 +46,14 @@ test('Fetch combines caller cancellation with logout cancellation and preserves 
  const session=new AuthSession('current-token',()=>assert.fail()),caller=new AbortController()
  try{await session.fetch('/api/profile',{signal:caller.signal,headers:{'X-Test':'value'}});assert.equal(received.headers.get('Authorization'),'Bearer current-token');assert.equal(received.headers.get('X-Test'),'value');caller.abort();assert(received.signal.aborted)}finally{session.dispose();globalThis.fetch=original}
 })
+
+test('Fetch preserves rate-limit messages and binary bodies without retries or session invalidation',async()=>{
+ const original=globalThis.fetch;let calls=0,unauthorized=0
+ const session=new AuthSession('fixture',()=>unauthorized++)
+ try{
+  globalThis.fetch=async()=>{calls++;return new Response(JSON.stringify({message:['Too many attempts','Try later']}),{status:429,headers:{'Retry-After':'30'}})}
+  const limited=await session.fetch('/api/requests',{method:'POST',body:JSON.stringify({quantity:1})});assert.equal(limited.status,429);assert.equal(limited.headers.get('Retry-After'),'30');assert.deepEqual(await limited.json(),{message:['Too many attempts','Try later']});assert.equal(calls,1);assert.equal(unauthorized,0)
+  const bytes=new Uint8Array([0,255,42,80]);globalThis.fetch=async()=>new Response(bytes,{headers:{'Content-Type':'application/octet-stream'}})
+  assert.deepEqual(new Uint8Array(await(await session.fetch('/export')).arrayBuffer()),bytes)
+ }finally{session.dispose();globalThis.fetch=original}
+})

@@ -1,3 +1,4 @@
+import { notificationEntities } from "../notifications/notification-input"
 import { emailKey, uniqueEmailMatch } from "../../common/email-identity"
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { DataSource, EntityManager, In } from 'typeorm'
@@ -91,10 +92,10 @@ export class MeetingRoomsService {
   }
   private summary(r: MeetingRoomReservation, room: MeetingRoom) { return `${room.name} · ${r.date} ${r.startTime}–${r.endTime} (Africa/Casablanca)` }
   private async notify(m: EntityManager, ids: number[], r: MeetingRoomReservation, room:MeetingRoom, title:string, comment='', actionable=false) {
-    for (const recipientUserId of new Set(ids)) await m.save(Notification,m.create(Notification,{
-      recipientUserId, type:NotificationType.MeetingRoomChanged, title, message:`${this.summary(r,room)}${comment ? ` · ${comment}` : ''}`,
+    for (const notification of notificationEntities(m.getRepository(Notification),ids,{
+      type:NotificationType.MeetingRoomChanged, title, message:`${this.summary(r,room)}${comment ? ` · ${comment}` : ''}`,
       targetPage:'Meeting Room Reservations',targetSection:'MeetingRoomRequests',targetId:r.id,isActionable:actionable,
-    }))
+    })) await m.save(Notification,notification)
   }
   private async approvers(m: EntityManager, approverId:number|null, requesterId:number) {
     return approverId ? [approverId] : (await m.findBy(User,{role:UserRole.Admin,emailVerificationStatus:EmailVerificationStatus.Verified})).map(a=>a.id).filter(id=>id!==requesterId)

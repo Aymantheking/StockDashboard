@@ -1,6 +1,4 @@
-const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || "http://localhost:3000/api"
-).replace(/\/+$/, "")
+import { API_BASE_URL } from "../constants/api"
 
 export const endpoints = {
   office: `${API_BASE_URL}/office`,

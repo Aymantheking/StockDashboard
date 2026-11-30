@@ -95,7 +95,7 @@ async function main(){
   await screenshot('desktop-my-workspace.png')
   await clickText('Collaborators');await until("document.body.innerText.includes('QA Admin') && [...document.querySelectorAll('button')].some(b=>b.textContent.includes('Workspace & Equipment'))")
   await evaluate("(()=>{const row=[...document.querySelectorAll('tr')].find(r=>r.innerText.includes('QA Admin'));[...row.querySelectorAll('button')].find(b=>b.textContent.includes('Workspace & Equipment')).click()})()")
-  await until("document.querySelector('.employee-workspace-administration select')")
+  await until("document.querySelector('.employee-workspace-administration select') && document.body.innerText.includes('QA-ASSET-001')")
   assert((await evaluate('document.body.innerText')).includes('Responsible Manager'));assert((await evaluate('document.body.innerText')).includes('QA-ASSET-001'));assert.equal(await evaluate("!!document.querySelector('.employee-assignment-controls')"),true);await screenshot('desktop-employee-profile.png')
   await clickText('Close')
   await clickText('Office Map');await until("document.querySelector('[data-space-id=\"S.R2\"]')")

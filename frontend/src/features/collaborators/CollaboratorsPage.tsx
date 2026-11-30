@@ -1,3 +1,4 @@
+import { divisions, collaboratorGroups } from "../../shared/types/organization"
 import { EmployeeWorkspaceAdministration } from "../office/EmployeeWorkspaceAdministration"
 import { officeCall, useOfficeFetch, useOfficeRevision } from "../office/officeApi"
 import { Modal } from "../../shared/components/Modal"
@@ -28,19 +29,6 @@ import type { PartRequest } from "../requests/requestsTypes"
 import type { Collaborator, RatingHistoryItem } from "./collaboratorsTypes"
 import { collaboratorApi } from "../../services/api/collaboratorApi"
 
-const divisions: Division[] = [
-  "Division 1",
-  "Division 2",
-  "Division 3",
-  "Division 4",
-  "Admin",
-]
-const collaboratorGroups: CollaboratorGroup[] = [
-  "Group 1",
-  "Group 2",
-  "Group 3",
-  "Group 4",
-]
 export function CollaboratorsPage({
   collaborators,
   isLoadingCollaborators,

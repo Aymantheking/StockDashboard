@@ -1,3 +1,4 @@
+import { defaultSettings } from "../features/settings/settingsDefaults"
 import { AuthSession, clearStoredSession, readStoredSession, saveStoredSession, sessionExpiredMessage } from "../features/auth/authSession"
 import { useEffect, useState } from "react"
 import {
@@ -192,35 +193,7 @@ function AuthenticatedApp({ authToken, currentUser, onLogout }: { authToken: str
   const [requestsError, setRequestsError] = useState<string | null>(null)
   const [users, setUsers] = useState<AuthUser[]>([])
   const [usersError, setUsersError] = useState<string | null>(null)
-  const [appSettings, setAppSettings] = useState<AppSettings>({
-    lowStockThreshold: 5,
-    lateReturnPenaltyStars: 0.5,
-    damagedItemPenaltyStars: 1,
-    stockLocations: [
-      "Office",
-      "Laboratory",
-      "Room 1",
-      "Cabinet C1",
-      "Cabinet C2",
-      "Receiving Area",
-    ],
-    inventoryCategories: [
-      "Microprocessors",
-      "Microcontrollers",
-      "PCBs",
-      "Sensors",
-      "Actuators",
-      "Development Boards",
-      "Communication Modules",
-      "Connectors",
-      "Cables",
-      "Power Modules",
-      "Test Equipment",
-      "Tools",
-      "Other",
-    ],
-    appName: "Scalian Inventory System",
-  })
+  const [appSettings, setAppSettings] = useState<AppSettings>(defaultSettings)
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const [settingsSuccess, setSettingsSuccess] = useState("")
   const [purchases, setPurchases] = useState<Purchase[]>([])

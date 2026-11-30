@@ -1,3 +1,4 @@
+import { divisions } from "../../shared/types/organization"
 import { useEffect, useState } from "react"
 import { CheckCircle, XCircle } from "lucide-react"
 import type { ApiFetch } from "../../shared/api/apiClient"
@@ -17,13 +18,6 @@ import type { AppSettings } from "./settingsTypes"
 
 const USERS_API_URL = endpoints.users
 const SETTINGS_API_URL = endpoints.settings
-const divisions: Division[] = [
-  "Division 1",
-  "Division 2",
-  "Division 3",
-  "Division 4",
-  "Admin",
-]
 export function SettingsPage({
   users,
   usersError,

@@ -1,3 +1,5 @@
+import type { Division } from "../../shared/types/organization"
+
 export type PurchasePriority = "Low" | "Medium" | "High" | "Critical"
 
 export type PurchaseStatus =
@@ -8,12 +10,7 @@ export type PurchaseStatus =
   | "Received"
   | "Cancelled"
 
-export type PurchaseDivision =
-  | "Division 1"
-  | "Division 2"
-  | "Division 3"
-  | "Division 4"
-  | "Admin"
+export type PurchaseDivision = Division
 
 export type Purchase = {
   id: number

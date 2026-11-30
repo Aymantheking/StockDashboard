@@ -75,6 +75,21 @@ export class AuthSession {
     return { token: this.token, signal: this.controller.signal, generation: this.generation }
   }
 
+  prepareRequest(signal?: AbortSignal | null) {
+    const request = this.beginRequest()
+    return {
+      ...request,
+      authorization: `Bearer ${request.token}`,
+      signal: signal ? AbortSignal.any([signal, request.signal]) : request.signal,
+    }
+  }
+
+  acceptResponse(generation: number, status?: number) {
+    if (!this.isCurrent(generation)) return false
+    if (status === 401) this.unauthorized(generation)
+    return true
+  }
+
   checkpoint() {
     const generation = this.generation
     return () => this.isCurrent(generation)
@@ -90,12 +105,10 @@ export class AuthSession {
   }
 
   fetch = async (url: string, options: RequestInit = {}): Promise<Response> => {
-    const request = this.beginRequest(), headers = new Headers(options.headers)
-    headers.set("Authorization", `Bearer ${request.token}`)
-    const signal = options.signal ? AbortSignal.any([options.signal, request.signal]) : request.signal
-    const response = await fetch(url, { ...options, headers, signal })
-    if (!this.isCurrent(request.generation)) throw new DOMException("Session ended", "AbortError")
-    if (response.status === 401) this.unauthorized(request.generation)
+    const request = this.prepareRequest(options.signal), headers = new Headers(options.headers)
+    headers.set("Authorization", request.authorization)
+    const response = await fetch(url, { ...options, headers, signal: request.signal })
+    if (!this.acceptResponse(request.generation, response.status)) throw new DOMException("Session ended", "AbortError")
     return response
   }
 }

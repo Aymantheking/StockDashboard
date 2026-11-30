@@ -1,3 +1,6 @@
+import { WorkflowStatusBadge } from "../../shared/components/WorkflowStatusBadge"
+import { defaultInventoryCategories as missingItemCategories } from "../settings/settingsDefaults"
+import { divisions, collaboratorGroups } from "../../shared/types/organization"
 import { useEffect, useState } from "react"
 import {
   CheckCircle,
@@ -24,7 +27,6 @@ import { usePageSelection } from "../../shared/hooks/usePageSelection"
 import { getPageItems } from "../../shared/hooks/usePagination"
 import { formatRequestedAt, getTodayDate, isPastDate } from "../../shared/utils/formatDate"
 import { isHighlightTarget } from "../../shared/utils/navigation"
-import type { CollaboratorGroup, Division } from "../../shared/types/organization"
 import type { Collaborator } from "../collaborators/collaboratorsTypes"
 import type { Part } from "../inventory/inventoryTypes"
 import type { Reservation } from "../reservations/reservationsTypes"
@@ -36,23 +38,6 @@ import type {
 } from "./requestsTypes"
 import { requestApi } from "../../services/api/requestApi"
 
-const divisions: Division[] = ["Division 1", "Division 2", "Division 3", "Division 4", "Admin"]
-const collaboratorGroups: CollaboratorGroup[] = ["Group 1", "Group 2", "Group 3", "Group 4"]
-export const missingItemCategories = [
-  "Microprocessors",
-  "Microcontrollers",
-  "PCBs",
-  "Sensors",
-  "Actuators",
-  "Development Boards",
-  "Communication Modules",
-  "Connectors",
-  "Cables",
-  "Power Modules",
-  "Test Equipment",
-  "Tools",
-  "Other",
-]
 
 type MissingItemRequestInput = {
   partId?: number | null
@@ -535,7 +520,7 @@ export function RequestsPage({
                   <TextCell value={request.reason} />
                 </td>
                 <td className="px-3 py-4">
-                  <StatusPill status={request.status} />
+                  <WorkflowStatusBadge variant="request" status={request.status} />
                 </td>
                 <td className="max-w-48 px-3 py-4 text-sm text-gray-600">
                   <TextCell value={request.managerComment} />
@@ -705,7 +690,7 @@ export function RequestsPage({
                   <TextCell value={request.reason} />
                 </td>
                 <td className="px-3 py-4">
-                  <StatusPill status={request.status} />
+                  <WorkflowStatusBadge variant="request" status={request.status} />
                 </td>
                 <td className="max-w-48 px-3 py-4 text-sm text-gray-600">
                   <TextCell value={request.managerComment} />
@@ -897,7 +882,7 @@ export function MyRequestsPage({
     targetId?: number
   } | null
   reloadNotificationSummary: () => Promise<void>
-  inventoryCategories?: string[]
+  inventoryCategories?: readonly string[]
 }) {
   const [isMissingItemModalOpen, setIsMissingItemModalOpen] = useState(false)
   const [declaringReturnRequest, setDeclaringReturnRequest] =
@@ -1029,7 +1014,7 @@ export function MyRequestsPage({
                   <TextCell value={request.reason} />
                 </td>
                 <td className="py-3 px-2">
-                  <StatusPill status={request.status} />
+                  <WorkflowStatusBadge variant="request" status={request.status} />
                 </td>
                 <td className="py-3 px-2">
                   <TextCell value={request.managerComment} />
@@ -1127,7 +1112,7 @@ export function MyRequestsPage({
                   <TextCell value={request.reason} />
                 </td>
                 <td className="py-3 px-2">
-                  <StatusPill status={request.status} />
+                  <WorkflowStatusBadge variant="request" status={request.status} />
                 </td>
                 <td className="py-3 px-2">
                   <TextCell value={request.managerComment} />
@@ -1503,7 +1488,7 @@ export function ReservationsPage({
                   <TextCell value={request.reason} />
                 </td>
                 <td className="py-3 px-2">
-                  <StatusPill status={request.status} />
+                  <WorkflowStatusBadge variant="request" status={request.status} />
                 </td>
                 <td className="py-3 px-2">
                   <TextCell value={request.managerComment} />
@@ -1762,28 +1747,6 @@ function ReservationModal({
 
 
 
-function StatusPill({ status }: { status: RequestStatus }) {
-  const statusColors: Record<RequestStatus, { bg: string; text: string }> = {
-    Pending: { bg: "bg-yellow-100", text: "text-yellow-800" },
-    Approved: { bg: "bg-green-100", text: "text-green-800" },
-    Rejected: { bg: "bg-red-100", text: "text-red-800" },
-    Reserved: { bg: "bg-[var(--magenta-soft)]", text: "text-[var(--magenta)]" },
-    Borrowed: { bg: "bg-[#EFEAFB]", text: "text-[#4E2D8C]" },
-    "Return Pending": { bg: "bg-purple-100", text: "text-purple-800" },
-    Returned: { bg: "bg-green-100", text: "text-green-800" },
-    Damaged: { bg: "bg-red-100", text: "text-red-800" },
-    Cancelled: { bg: "bg-gray-100", text: "text-gray-800" },
-  }
-
-  const colors = statusColors[status] || statusColors.Pending
-
-  return (
-    <span className={`px-3 py-1 rounded-full text-sm font-semibold ${colors.bg} ${colors.text}`}>
-      {status}
-    </span>
-  )
-}
-
 function ActionCommentModal({
   title,
   message,
@@ -1930,7 +1893,7 @@ function RequestDetailsModal({
           <div>
             <p className="text-sm text-gray-600">Status</p>
             <p className="font-semibold">
-              <StatusPill status={request.status} />
+              <WorkflowStatusBadge variant="request" status={request.status} />
             </p>
           </div>
         </div>
@@ -2129,7 +2092,7 @@ function ReturnReportModal({
           <div>
             <p className="text-sm text-gray-600">Status</p>
             <p className="font-semibold">
-              <StatusPill status={request.status} />
+              <WorkflowStatusBadge variant="request" status={request.status} />
             </p>
           </div>
         </div>
@@ -2182,7 +2145,7 @@ export function MissingItemRequestModal({
 }: {
   initialValues?: Partial<MissingItemRequestInput>
   lockIdentityFields?: boolean
-  inventoryCategories?: string[]
+  inventoryCategories?: readonly string[]
   onClose: () => void
   onSave: (input: MissingItemRequestInput) => string | null | void | Promise<string | null | void>
 }) {

@@ -1,4 +1,4 @@
-import { uniqueEmailMatch, emailKey } from "../../common/email-identity"
+import { findOrCreateInventoryEmployee } from "../collaborators/inventory-employee"
 import { inventoryTransaction } from "../../common/inventory-transaction"
 import {
   BadRequestException,
@@ -13,7 +13,6 @@ import { assertCanManageDivision, assertCanViewPart, assertPartForDivision, canV
 import { Part } from "../parts/part.entity"
 import {
   Collaborator,
-  CollaboratorGroup,
   Division,
 } from "../collaborators/collaborator.entity"
 import { RequestStatus } from "../requests/part-request.entity"
@@ -291,22 +290,7 @@ export class MissingItemRequestsService {
 
   private async findOrCreateCollaboratorForUser(user: AuthenticatedUser) {
     const division = this.requireDivision(user)
-    const existingCollaborator = await uniqueEmailMatch(this.collaboratorsRepository, user.email)
-
-    if (existingCollaborator) {
-      if (existingCollaborator.division !== division) throw new ForbiddenException("Account and employee division differ; contact Admin")
-      return existingCollaborator
-    }
-
-    const collaborator = this.collaboratorsRepository.create({
-      name: user.name || user.email,
-      email: emailKey(user.email),
-      division,
-      group: (user.group as CollaboratorGroup) || CollaboratorGroup.Group1,
-      role: user.role || UserRole.Collaborator,
-    })
-
-    return this.collaboratorsRepository.save(collaborator)
+    return findOrCreateInventoryEmployee(this.collaboratorsRepository, user, division, user.role || UserRole.Collaborator)
   }
 
   private requireDivision(user: AuthenticatedUser): Division {

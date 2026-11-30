@@ -36,6 +36,31 @@ test('data integrity: migration compatibility, stock conservation, rollback and 
  }
  const service=new ReservationsService(r(Reservation),r(Part),r(Collaborator))
  const input=(part,quantity=3,status='Reserved')=>({collaboratorId:person.id,partId:part.id,quantity,status,expectedReturnDate:'2099-12-01'})
+ await t.test('both inventory services serialize new normalized employee creation before mutable reads',async()=>{
+  const actor=await m.save(User,m.create(User,{name:'Concurrent profile fixture',email:randomBytes(8).toString('hex')+'@example.test',passwordHash:'fixture-only',role:'Collaborator',division:'Division 1',group:'Group 2',emailVerificationStatus:'Verified'}))
+  const outcomes=await compete([()=>requests.findMyRequests(actor),()=>missing.findMyRequests({...actor,email:' '+actor.email.toUpperCase()+' '})])
+  assert(outcomes.every(result=>result.status==='fulfilled'))
+  const profiles=await r(Collaborator).findBy({email:actor.email});assert.equal(profiles.length,1);assert.equal(profiles[0].division,'Division 1');assert.equal(profiles[0].group,'Group 2');assert.equal(profiles[0].role,'Collaborator')
+ })
+ await t.test('downstream notification failure rolls back newly created inventory profiles in both services',async()=>{
+  for(const kind of ['part','missing']){
+   const actor=await m.save(User,m.create(User,{name:'Profile rollback fixture',email:randomBytes(8).toString('hex')+'@example.test',passwordHash:'fixture-only',role:'Collaborator',division:'Division 1',group:'Group 1',emailVerificationStatus:'Verified'})),part=await stock()
+   assert.equal(await r(Collaborator).countBy({email:actor.email}),0)
+   const partCount=await r(PartRequest).count(),missingCount=await r(MissingItemRequest).count()
+   await failDuring('notifications','INSERT',()=>kind==='part'?requests.create({partId:part.id,quantity:1,requestType:'Borrow',reason:'Rollback',startDate:'2099-01-01',dueDate:'2099-12-01'},actor):missing.create({itemName:'Rollback missing',category:'Tools',quantityNeeded:1,reason:'Rollback',neededDate:'2099-01-01'},actor))
+   assert.equal(await r(Collaborator).countBy({email:actor.email}),0);assert.equal(await r(PartRequest).count(),partCount);assert.equal(await r(MissingItemRequest).count(),missingCount);assert.equal((await persisted(part)).availableQuantity,10)
+  }
+ })
+ await t.test('omitted and explicit-null workspace notification sections persist and serialize identically',async()=>{
+  const {notificationEntities}=require('../dist/modules/notifications/notification-input'),input={title:'Section fixture',message:'Exact UTF-8 \u00b7 \u2013 message',type:'WorkspaceChanged',targetPage:'Workspace Requests',targetId:1,isActionable:false}
+  const omitted=await r(Notification).save(r(Notification).create({...input,recipientUserId:admin.id}))
+  const [explicit]=await r(Notification).save(notificationEntities(r(Notification),[admin.id],input))
+  const a=await r(Notification).findOneByOrFail({id:omitted.id}),b=await r(Notification).findOneByOrFail({id:explicit.id})
+  const view=value=>{const {id,createdAt,updatedAt,...payload}=value;return JSON.parse(JSON.stringify(payload))}
+  assert.equal(a.targetSection,null);assert.equal(b.targetSection,null);assert.deepEqual(view(a),view(b));assert.equal(a.message,input.message)
+  // The exposed list/summary paths use persisted entities; callers never return the unsaved builder.
+  const listed=await notifications.findAll(admin);assert.deepEqual(view(listed.find(n=>n.id===omitted.id)),view(listed.find(n=>n.id===explicit.id)))
+ })
  await t.test('same-part reservation 3 to 2 restores available 7 to 8',async()=>{const part=await stock(),reservation=await service.create(input(part),admin);assert.equal((await r(Part).findOneByOrFail({id:part.id})).availableQuantity,7);await service.update(reservation.id,{quantity:2},admin);const actual=await r(Part).findOneByOrFail({id:part.id});assert.equal(actual.availableQuantity,8);assert.equal(actual.reservedQuantity,2)})
 
  await t.test('fresh migrations initialize every legacy and Office table; repeat migration startup is a no-op',async()=>{

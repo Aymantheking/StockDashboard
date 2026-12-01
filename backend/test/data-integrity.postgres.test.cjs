@@ -146,6 +146,45 @@ test('data integrity: migration compatibility, stock conservation, rollback and 
  await t.test('concurrent receipts matching a new reference create one inventory row',async()=>{const p={name:'New receipt fixture',category:'Tools',reference:randomBytes(8).toString('hex')},a=await purchase(p),b=await purchase(p);const results=await compete([()=>purchases.receive(a.id,{},admin),()=>purchases.receive(b.id,{},admin)]);assert(results.every(r=>r.status==='fulfilled'));const parts=await r(Part).findBy({reference:p.reference});assert.equal(parts.length,1);await conserve(parts[0],6)})
  await t.test('distinct concurrent receipts into existing stock conserve both increments',async()=>{const a=await stock(),x=await purchase(a),y=await purchase(a);const results=await compete([()=>purchases.receive(x.id,{},admin),()=>purchases.receive(y.id,{},admin)]);assert(results.every(r=>r.status==='fulfilled'));assert.equal((await conserve(a,16)).availableQuantity,16)})
  await t.test('receiving notification failure rolls back both new inventory and purchase status',async()=>{const p={name:'Rollback receipt',category:'Tools',reference:randomBytes(8).toString('hex')},v=await purchase(p);await failDuring('notifications','INSERT',()=>purchases.receive(v.id,{},admin));assert.equal(await r(Part).countBy({reference:p.reference}),0);assert.equal((await r(Purchase).findOneByOrFail({id:v.id})).status,'In Transit')})
+ await t.test('a pending reminder rolls back its notification when the timestamp write fails', async () => {
+  const part = await stock()
+  const pending = await purchase(part)
+  await r(Purchase).update(pending.id, {
+   status: 'Pending',
+   createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+   lastReminderAt: null,
+  })
+  const target = { recipientUserId: admin.id, targetId: pending.id, type: 'PurchaseReminder' }
+  await failDuring('purchases', 'UPDATE', () => notifications.getSummary(admin))
+  assert.equal(await r(Notification).countBy(target), 0)
+  assert.equal((await r(Purchase).findOneByOrFail({ id: pending.id })).lastReminderAt, null)
+
+  await notifications.getSummary(admin)
+  const notice = await r(Notification).findOneByOrFail(target)
+  assert.equal(notice.targetSection, 'PurchaseRequests')
+  assert.equal(notice.isActionable, true)
+  assert((await r(Purchase).findOneByOrFail({ id: pending.id })).lastReminderAt instanceof Date)
+  await notifications.getSummary(admin)
+  assert.equal(await r(Notification).countBy(target), 1)
+ })
+ await t.test('concurrent Admin summaries send one reminder for the same pending purchase', async () => {
+  const pending = await purchase(await stock())
+  await r(Purchase).update(pending.id, {
+   status: 'Pending',
+   createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+   lastReminderAt: null,
+  })
+  const target = { recipientUserId: admin.id, targetId: pending.id, type: 'PurchaseReminder' }
+  const results = await compete([() => notifications.getSummary(admin), () => notifications.getSummary(admin)])
+  for (const result of results) {
+   assert.equal(result.status, 'fulfilled')
+   assert.equal(result.value.items.filter(item => item.type === 'PurchaseReminder' && item.targetId === pending.id).length, 1)
+  }
+  assert.equal(await r(Notification).countBy(target), 1)
+  const persisted = await r(Purchase).findOneByOrFail({ id: pending.id })
+  assert.equal(persisted.status, 'Pending')
+  assert(persisted.lastReminderAt instanceof Date)
+ })
  await t.test('missing-item approval and purchase creation are atomic and non-duplicating',async()=>{const u={...admin,division:'Division 1'},v=await missing.create({itemName:'Missing fixture',category:'Tools',quantityNeeded:2,reason:'Integrity missing',neededDate:'2099-01-01'},u);const results=await compete([()=>missing.approve(v.id,'',admin),()=>missing.approve(v.id,'',admin)]);assert.equal(results.filter(r=>r.status==='fulfilled').length,1);assert.equal(await r(Purchase).countBy({sourceMissingItemRequestId:v.id}),1)})
  await t.test('missing-item approval rolls back when purchase creation fails',async()=>{const v=await missing.create({itemName:'Missing rollback fixture',category:'Tools',quantityNeeded:2,reason:'Integrity',neededDate:'2099-01-01'},admin);await failDuring('purchases','INSERT',()=>missing.approve(v.id,'',admin));assert.equal((await r(MissingItemRequest).findOneByOrFail({id:v.id})).status,'Pending');assert.equal(await r(Purchase).countBy({sourceMissingItemRequestId:v.id}),0)})
  await t.test('partial legacy schemas fail safely instead of guessing missing application tables',async()=>{const q=source.createQueryRunner();await q.connect();await q.startTransaction();try{await q.query('ALTER TABLE suppliers RENAME TO integrity_temporarily_missing_suppliers');await assert.rejects(new migrations[0]().up(q),/Incomplete legacy schema/)}finally{await q.rollbackTransaction();await q.release()}})

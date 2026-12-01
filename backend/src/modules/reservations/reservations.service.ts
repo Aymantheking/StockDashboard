@@ -1,3 +1,4 @@
+import { syncLegacyPartFields } from "../parts/legacy-stock-fields"
 import { inventoryTransaction } from "../../common/inventory-transaction"
 import {
   BadRequestException,
@@ -214,7 +215,7 @@ export class ReservationsService implements OnModuleInit {
       if (part.reservedQuantity < reservation.quantity) throw new BadRequestException("reserved stock is inconsistent; review required")
       part.reservedQuantity -= reservation.quantity
       part.borrowedQuantity += reservation.quantity
-      this.syncLegacyPartFields(part)
+      syncLegacyPartFields(part)
       await this.partsRepository.save(part)
     }
 
@@ -309,7 +310,7 @@ export class ReservationsService implements OnModuleInit {
     if (status === ReservationStatus.Borrowed) {
       part.borrowedQuantity += quantity
     }
-    this.syncLegacyPartFields(part)
+    syncLegacyPartFields(part)
     await this.partsRepository.save(part)
   }
 
@@ -323,12 +324,7 @@ export class ReservationsService implements OnModuleInit {
     if (part[field] < quantity) throw new BadRequestException("held stock is inconsistent; review required")
     part[field] -= quantity
     part.availableQuantity += quantity
-    this.syncLegacyPartFields(part)
+    syncLegacyPartFields(part)
     await this.partsRepository.save(part)
-  }
-
-  private syncLegacyPartFields(part: Part) {
-    part.quantity = part.availableQuantity
-    part.status = part.availableQuantity > 0 ? "Available" : "Not Available"
   }
 }

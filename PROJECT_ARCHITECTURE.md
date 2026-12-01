@@ -178,7 +178,9 @@ Important reusable components include:
 ## 5. Backend Architecture
 
 The backend follows NestJS modules. Controllers define HTTP contracts, services
-contain business rules, and TypeORM repositories persist entities.
+coordinate authorization, workflows and transactions, and TypeORM repositories
+persist entities. Feature-local functions validate input, calculate results or
+perform a specific operation using repositories supplied by the service.
 
 ### AuthModule
 
@@ -203,6 +205,9 @@ Lists users, assigns roles/divisions, and handles account verification.
 ### PartsModule
 
 Owns inventory parts and enforces inventory modification permissions.
+The shared `legacy-stock-fields.ts` operation keeps legacy quantity and status
+fields synchronized for request approvals and returns, procurement receipts,
+and direct reservations.
 
 - `GET /parts`, `GET /parts/:id`
 - `POST /parts`
@@ -214,6 +219,12 @@ Owns inventory parts and enforces inventory modification permissions.
 
 Owns collaborator part requests, approval/rejection, return declarations, return
 confirmation, and damage processing.
+
+`RequestsService` retains identity resolution, division checks, transitions and
+transaction ownership. `request-validation.ts` owns request dates and return
+quantity rules, `request-stock.ts` owns held-stock release and bucket totals, and
+`request-return-rating.ts` reads rating settings and writes the rating/history
+through transaction-scoped dependencies from the service.
 
 - `GET /requests`, `GET /requests/my`, `POST /requests`
 - `PUT /requests/:id/approve`, `/reject`
@@ -244,7 +255,11 @@ Provides direct reservation CRUD and stock transitions.
 ### PurchasesModule
 
 Owns purchase requests, approval and procurement transitions, receive
-validation, inventory updates, cancellation, deletion, and reminders.
+validation, inventory updates, cancellation and deletion. `purchase-policy.ts`
+owns purchase input, edit authorization, source protection and status checks.
+`purchase-receipt.ts` resolves and credits stock through the repository supplied
+by `PurchasesService`. The service retains the receipt transaction, purchase
+status and notification order. The notification module handles reminders.
 
 - `GET /purchases`, `GET /purchases/:id`
 - `POST /purchases`, `PUT /purchases/:id`
@@ -271,6 +286,10 @@ Owns supplier contact and status data through CRUD endpoints under `/suppliers`.
 
 Provides `GET /analytics/summary`, including inventory, request, collaborator,
 division/group, and purchase financial analytics.
+The service loads and scopes the existing records. `operational-analytics.ts`
+prepares the inventory totals and assembles the operational summary.
+`financial-analytics.ts` selects the server-local reporting period after the
+initial totals and before operational grouping, preserving the original order.
 
 - Entities read: `Part`, `Collaborator`, `PartRequest`, `Purchase`
 
@@ -285,12 +304,37 @@ Provides application settings and the configurable low-stock threshold.
 ### NotificationsModule
 
 Stores workflow notifications, returns the current user's summary, and handles
-read/delete operations.
+read/delete operations. `notification-workflow-summary.ts` owns current
+workflow visibility, counts and response formatting. `purchase-reminders.ts`
+owns the pending-purchase eligibility window and reminder iteration. The
+service resolves recipients, constructs rows through `notification-input.ts`
+and supplies the reminder operation with the locked purchase repository and
+notification writer. For Admin summaries, reminder writes and timestamp updates
+complete together before summary reads begin.
 
 - `GET /notifications`, `GET /notifications/summary`
 - `PUT /notifications/:id/read`, `PUT /notifications/read-all`
 - `DELETE /notifications/:id`, `DELETE /notifications/clear-read`
 - Entities: `Notification`, `NotificationSeen`
+
+### Office and Meeting Rooms
+
+Workspace scheduling uses the existing recurrence and DTO modules. The workspace
+service retains assignment writes, routing, authorization and its workstation
+advisory lock. `meeting-availability.ts` owns room eligibility and half-open
+block/conflict queries. The meeting service supplies the read or transaction
+manager and retains room lock acquisition, protected re-reads, decision routing,
+audit and notification writes.
+
+### Transaction ownership
+
+Inventory, request, reservation, procurement and reminder writes still use
+`inventoryTransaction` and PostgreSQL advisory lock `(73424, 2)`. The lock is
+acquired before protected mutable reads. The scoped services and extracted
+operations await stock, rating, audit and notification writes on the same
+transaction connection where those effects belong to the workflow. Workspace
+writes use `(73421, 2)`; meeting writes use sorted per-room locks in namespace
+`73423`. The modules retain their distinct authorization and scheduling rules.
 
 ## 6. Database Design
 
@@ -531,6 +575,13 @@ extraction described in section 4 are implemented. The backend suite covers
 migration compatibility, identity, authorization, transaction rollback and
 concurrency against isolated PostgreSQL. The frontend suite and browser harnesses
 cover session isolation, representative workflows, Office rendering and exports.
+
+The Phase 3C service boundaries described in section 5 are implemented. Analytics
+still performs the existing repository reads before in-memory aggregation.
+Notification summaries still scope and count before limiting the returned items,
+and Admin summaries still trigger reminders. Office read enrichment retains its
+existing per-record queries. Query plans, pagination, reminder scheduling and
+throughput measurement remain performance work.
 
 Development and production Compose builds and runtime behavior have been verified
 in isolated projects with synthetic accounts and separate database volumes.

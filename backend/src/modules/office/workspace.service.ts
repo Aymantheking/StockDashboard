@@ -139,7 +139,7 @@ export class WorkspaceService {
   private async notify(m: EntityManager, ids: number[], title: string, message: string, targetId: number, actionable = false, targetPage = "Workspace Requests") {
     for (const notification of notificationEntities(m.getRepository(Notification), ids, { title, message, type: NotificationType.WorkspaceChanged, targetPage, targetId, isActionable: actionable })) await m.save(Notification, notification)
   }
-  private async apply(m: EntityManager, e: Collaborator, input: any, u: AuthenticatedUser, notify = true) {
+  private async apply(m: EntityManager, e: Collaborator, input: WorkspaceInput, u: AuthenticatedUser, notify = true) {
     const s = await this.validate(m, e, input, u, true)
     const all = await m.findBy(WorkspaceAssignment, { cancelled: false })
     // Reassignment replaces the employee's schedule from the effective date onward.

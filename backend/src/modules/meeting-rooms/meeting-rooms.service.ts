@@ -1,3 +1,4 @@
+import { assertMeetingAvailable, assertRoomBooking, findApprovedMeetingConflicts, findMeetingBlocks } from './meeting-availability'
 import { notificationEntities } from "../notifications/notification-input"
 import { emailKey, uniqueEmailMatch } from "../../common/email-identity"
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
@@ -9,7 +10,7 @@ import { Notification, NotificationType } from '../notifications/notification.en
 import { meetingRooms } from '../office/office-layout'
 import { MeetingRoom, MeetingRoomReservation, MeetingRoomBlockedInterval, MeetingReservationAudit } from './meeting-room.entity'
 import { blockDto, commentDto, modificationDto, reservationDto, roomDto } from './meeting.dto'
-import { clock, intersects, meetingToday, minutes, period, validDate, assertBookingWindow, MEETING_WINDOW_START, MEETING_WINDOW_END } from './meeting-time'
+import { clock, intersects, meetingToday, minutes, period, validDate, MEETING_WINDOW_START, MEETING_WINDOW_END } from './meeting-time'
 
 @Injectable()
 export class MeetingRoomsService {
@@ -66,27 +67,6 @@ export class MeetingRoomsService {
     const rooms = await this.db.manager.find(MeetingRoom,{order:{id:'ASC'}})
     return rooms.map(r => ({...r, position:meetingRooms.find(def => def.id === r.id)}))
   }
-  private validForRoom(room: MeetingRoom, input: {startAt:Date; endAt:Date; startTime:string; endTime:string; participants:number}) {
-    assertBookingWindow(input.startTime,input.endTime)
-    if (!room.active) throw new ConflictException('Meeting room is blocked')
-    if (input.startAt <= new Date()) throw new BadRequestException('Reservations must start in the future')
-    if (minutes(input.startTime) < minutes(room.opensAt) || minutes(input.endTime,true) > minutes(room.closesAt,true)) throw new BadRequestException('Reservation falls outside room opening hours')
-    if (input.participants > room.capacity) throw new BadRequestException('Participant count exceeds room capacity')
-  }
-  private async conflicts(m: EntityManager, roomId: string, input: {startAt:Date;endAt:Date}, exceptId?: number) {
-    return m.getRepository(MeetingRoomReservation).createQueryBuilder('r').where('r."roomId" = :roomId AND r.status = :status', {roomId,status:'APPROVED'})
-      .andWhere('r."startAt" < :end AND r."endAt" > :start', {start:input.startAt,end:input.endAt})
-      .andWhere('r.id != :exceptId',{exceptId:exceptId || 0}).orderBy('r."startAt"','ASC').getMany()
-  }
-  private async blocked(m: EntityManager, roomId: string, input: {startAt:Date;endAt:Date}) {
-    return m.getRepository(MeetingRoomBlockedInterval).createQueryBuilder('b').where('b."roomId" = :roomId AND b.active = true',{roomId})
-      .andWhere('b."startAt" < :end AND b."endAt" > :start',{start:input.startAt,end:input.endAt}).getMany()
-  }
-  private async ensureAvailable(m: EntityManager, room: MeetingRoom, input: {startAt:Date;endAt:Date;startTime:string;endTime:string;participants:number}, exceptId?:number) {
-    this.validForRoom(room,input)
-    if ((await this.blocked(m,room.id,input)).length) throw new ConflictException('Interval is blocked for maintenance')
-    if ((await this.conflicts(m,room.id,input,exceptId)).length) throw new ConflictException('Room already has an approved reservation in this interval')
-  }
   private async audit(m:EntityManager, roomId:string, actorId:number, action:string, snapshot:object, reason = '', reservationId:number|null = null) {
     await m.save(MeetingReservationAudit,m.create(MeetingReservationAudit,{roomId,actorId,action,snapshot,reason,reservationId}))
   }
@@ -110,8 +90,8 @@ export class MeetingRoomsService {
       if(u.role===UserRole.Viewer) throw new ForbiddenException('Viewer accounts are read-only')
       // A pending proposal can overlap an approved meeting (scenario 2), but
       // cannot bypass room restrictions. Only approval confirms occupancy.
-      this.validForRoom(room,input)
-      if ((await this.blocked(m,room.id,input)).length) throw new ConflictException('Interval is blocked for maintenance')
+      assertRoomBooking(room,input)
+      if ((await findMeetingBlocks(m,room.id,input)).length) throw new ConflictException('Interval is blocked for maintenance')
       const approverId=await this.route(m,e,u)
       const r=await m.save(MeetingRoomReservation,m.create(MeetingRoomReservation,{...input,employeeId:e.id,requesterUserId:u.id,approverId}))
       await this.audit(m,room.id,u.id,'REQUESTED',r,'',r.id)
@@ -121,14 +101,14 @@ export class MeetingRoomsService {
   }
   private async enriched(m:EntityManager,r:MeetingRoomReservation,u:AuthenticatedUser) {
     const room=await this.room(m,r.roomId), e=await m.findOneBy(Collaborator,{id:r.employeeId})
-    const conflicts=await this.conflicts(m,r.roomId,r,r.id)
+    const conflicts=await findApprovedMeetingConflicts(m,r.roomId,r,r.id)
     const overlapping=[] as object[]
     for(const other of conflicts) overlapping.push(await this.visible(m,other,u)
       ? {id:other.id,title:other.title,startAt:other.startAt,endAt:other.endAt,startTime:other.startTime,endTime:other.endTime}
       : {startAt:other.startAt,endAt:other.endAt,startTime:other.startTime,endTime:other.endTime})
     let unavailableReason:string|null=null
-    try { this.validForRoom(room,r) } catch(error) { unavailableReason=(error as Error).message }
-    if ((await this.blocked(m,room.id,r)).length) unavailableReason='Interval is blocked for maintenance'
+    try { assertRoomBooking(room,r) } catch(error) { unavailableReason=(error as Error).message }
+    if ((await findMeetingBlocks(m,room.id,r)).length) unavailableReason='Interval is blocked for maintenance'
     const own=r.requesterUserId===u.id
     const canDecide=r.status==='PENDING' && await this.canDecide(m,r,u)
     return {...r,roomName:room.name,requesterName:e?.name || 'Employee',durationMinutes:(r.endAt.getTime()-r.startAt.getTime())/60000,
@@ -161,7 +141,7 @@ export class MeetingRoomsService {
       if(r.status!=='PENDING') throw new ConflictException('Request is no longer pending')
       if(!await this.canDecide(m,r,u)) throw new ForbiddenException('Only an authorized approver may decide; self-approval is forbidden')
       const room=await this.room(m,r.roomId)
-      if(approved) await this.ensureAvailable(m,room,r)
+      if(approved) await assertMeetingAvailable(m,room,r)
       r.status=approved?'APPROVED':'REJECTED';r.approverId=u.id;r.decisionComment=comment
       await m.save(r);await this.audit(m,room.id,u.id,r.status,r,comment,r.id);await this.closeNotifications(m,r.id)
       await this.notify(m,[r.requesterUserId],r,room,approved?'Meeting room request approved':'Meeting room request rejected',comment)
@@ -194,7 +174,7 @@ export class MeetingRoomsService {
       if(r.roomId!==observed.roomId) throw new ConflictException('Reservation changed. Reload and try again.')
       if(r.status!=='APPROVED' || r.startAt<=new Date()) throw new ConflictException('Only future approved reservations can be modified')
       const room=await this.room(m,input.roomId)
-      await this.ensureAvailable(m,room,input,r.id)
+      await assertMeetingAvailable(m,room,input,r.id)
       const {comment,...changes}=input
       Object.assign(r,changes,{decisionComment:comment})
       await m.save(r);await this.audit(m,room.id,u.id,'MODIFIED',{before,after:r},comment,r.id)
@@ -222,7 +202,7 @@ export class MeetingRoomsService {
     if(input.startAt<=new Date()) throw new BadRequestException('Maintenance intervals must start in the future')
     return this.write([roomId],async m=>{
       const u=await this.actor(m,user);this.admin(u);await this.room(m,roomId)
-      if((await this.conflicts(m,roomId,input)).length) throw new ConflictException('Cancel or reschedule overlapping approved meetings before blocking the interval')
+      if((await findApprovedMeetingConflicts(m,roomId,input)).length) throw new ConflictException('Cancel or reschedule overlapping approved meetings before blocking the interval')
       const b=await m.save(MeetingRoomBlockedInterval,m.create(MeetingRoomBlockedInterval,{...input,roomId,createdBy:u.id}))
       await this.audit(m,roomId,u.id,'BLOCK_CREATED',b,input.reason)
       return b

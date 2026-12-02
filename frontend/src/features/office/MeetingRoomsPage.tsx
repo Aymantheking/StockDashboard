@@ -41,13 +41,24 @@ export function MeetingRoomsPage({apiFetch,currentUser,initialRoomId,initialDate
   const api=useOfficeFetch(apiFetch),revision=useOfficeRevision(),admin=currentUser.role==='Admin',manager=currentUser.role==='Inventory Manager'
   const [rooms,setRooms]=useState<MeetingRoom[]>([]),[requests,setRequests]=useState<MeetingRequest[]>([]),[calendars,setCalendars]=useState<Record<string,MeetingAvailability>>({})
   const [roomId,setRoom]=useState(initialRoomId || ''),[date,setDate]=useState(initialDate || localToday()),[selection,setSelection]=useState<[number,number]|null>(null)
-  const [scope,setScope]=useState(admin?'ALL':manager?'TEAM':'MY'),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true)
+  const [scope,setScope]=useState(admin?'ALL':manager?'TEAM':'MY'),[error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),[loadedRevision,setLoadedRevision]=useState(-1)
   const [settings,setSettings]=useState(false),[editing,setEditing]=useState<MeetingRequest|null>(null),[selected,setSelected]=useState<number|null>(null),[decision,setDecision]=useState<Decision|null>(null)
   const [blockStart,setBlockStart]=useState('10:00'),[blockEnd,setBlockEnd]=useState('11:00'),[blockReason,setBlockReason]=useState(''),[removingBlock,setRemovingBlock]=useState<number|null>(null)
   const [audit,setAudit]=useState<Audit[]>([]),[stats,setStats]=useState<{roomId:string;approved:number;pending:number;bookedMinutes:number}[]>([])
-  useEffect(()=>{let active=true;setLoading(true);Promise.all([officeCall(api.current,'meeting-rooms'),officeCall(api.current,'meeting-room-requests')]).then(([r,q])=>{if(active){setRooms(r);setRequests(q);setRoom(id=>r.some((room:MeetingRoom)=>room.id===id)?id:r[0]?.id || '')}}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[api,revision])
-  useEffect(()=>{if(!rooms.length)return;let active=true;setCalendars({});Promise.all(rooms.map(r=>officeCall(api.current,`meeting-rooms/${encodeURIComponent(r.id)}/availability?date=${date}`))).then(items=>{if(active)setCalendars(Object.fromEntries(items.map(c=>[c.room.id,c])))}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[api,rooms,date,revision])
-  useEffect(()=>{setSelection(null)},[roomId,date,revision])
+  const loading = loadedRevision !== revision
+  useEffect(()=>{let active=true;Promise.all([officeCall(api.current,'meeting-rooms'),officeCall(api.current,'meeting-room-requests')]).then(([r,q])=>{if(active){setRooms(r);setRequests(q);setRoom(id=>r.some((room:MeetingRoom)=>room.id===id)?id:r[0]?.id || '')}}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoadedRevision(revision)});return()=>{active=false}},[api,revision])
+  useEffect(()=>{if(!rooms.length)return;let active=true;Promise.all(rooms.map(r=>officeCall(api.current,`meeting-rooms/${encodeURIComponent(r.id)}/availability?date=${date}`))).then(items=>{if(active)setCalendars(Object.fromEntries(items.map(c=>[c.room.id,c])))}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[api,rooms,date,revision])
+  const contextKey = JSON.stringify([roomId,date,revision])
+  const [previousContext,setPreviousContext] = useState(contextKey)
+  if (previousContext !== contextKey) {
+    setPreviousContext(contextKey)
+    setSelection(null)
+  }
+  const [calendarSource,setCalendarSource] = useState({rooms,date,revision})
+  if (calendarSource.rooms !== rooms || calendarSource.date !== date || calendarSource.revision !== revision) {
+    setCalendarSource({rooms,date,revision})
+    setCalendars({})
+  }
   useEffect(()=>{if(!roomId||!admin)return;let active=true;Promise.all([officeCall(api.current,`meeting-rooms/${encodeURIComponent(roomId)}/history`),officeCall(api.current,`meeting-room-analytics?date=${date}`)]).then(([h,s])=>{if(active){setAudit(h);setStats(s.rooms)}}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[api,roomId,date,admin,revision])
   async function action(path:string,body:unknown,method='POST',message='Saved successfully.'){
     if(busy)return;setBusy(true);setError('');setNotice('');try{await officeCall(api.current,path,body,method);setNotice(message);setEditing(null);setSettings(false);announceOfficeChange()}catch(e){setError(e instanceof Error?e.message:'Meeting operation failed')}finally{setBusy(false)}

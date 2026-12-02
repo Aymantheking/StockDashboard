@@ -45,17 +45,27 @@ export function OfficeManagementPage({page,currentUser,apiFetch,onNavigate}:{pag
     }).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)})
     return()=>{active=false}
   },[api,mapPage,needsLayout,revision,refresh])
+  const availabilityKey = JSON.stringify([mapPage,selectedDate,week,revision,refresh])
+  const calendarKey = JSON.stringify([mapPage,roomIds,selectedDate,revision,refresh])
+  const [previousAvailabilityKey,setPreviousAvailabilityKey] = useState(availabilityKey)
+  const [previousCalendarKey,setPreviousCalendarKey] = useState(calendarKey)
+  if (previousAvailabilityKey !== availabilityKey) {
+    setPreviousAvailabilityKey(availabilityKey)
+    setAvailability(null)
+  }
+  if (previousCalendarKey !== calendarKey) {
+    setPreviousCalendarKey(calendarKey)
+    setRoomCalendars({})
+  }
   useEffect(()=>{
     if (!mapPage) return
     let active=true
-    setAvailability(null)
     officeCall(api.current,`availability?date=${selectedDate}&week=${week}`).then(data=>{if(active)setAvailability(data)}).catch(e=>{if(active)setError(e.message)})
     return()=>{active=false}
   },[api,mapPage,selectedDate,week,revision,refresh])
   useEffect(()=>{
     if(!mapPage || !roomIds)return
     let active=true
-    setRoomCalendars({})
     const ids = roomIds.split(',')
     Promise.allSettled(ids.map(id=>officeCall(api.current,`meeting-rooms/${encodeURIComponent(id)}/availability?date=${selectedDate}`))).then(results=>{
       if(!active)return

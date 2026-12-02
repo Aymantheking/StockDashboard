@@ -77,7 +77,7 @@ export function InventoryPage({
   const [divisionFilter, setDivisionFilter] = useState("")
   const isAdmin = currentUser.role === "Admin"
   const managedDivision = currentUser.managedDivision || currentUser.division
-  const visibleDivisions = divisions.filter(division => isAdmin || division === managedDivision)
+  const visibleDivisions = useMemo(() => divisions.filter(division => isAdmin || division === managedDivision), [divisions, isAdmin, managedDivision])
   const canEditPart = (part: Part) => isAdmin ||
     (canManageParts && part.assignedDivision !== null && part.assignedDivision === managedDivision)
 
@@ -104,7 +104,7 @@ export function InventoryPage({
   const [isBulkBuyOpen, setIsBulkBuyOpen] = useState(false)
   const purchaseSaveInFlight = useRef(false)
 
-  const inventoryFilterFields: FilterField<Part>[] = [
+  const inventoryFilterFields = useMemo<FilterField<Part>[]>(() => [
     { key: "name", label: "Name", type: "text", getValue: (part) => part.name },
     { key: "category", label: "Category", type: "text", getValue: (part) => part.category },
     { key: "assignedDivision", label: "Division", type: "select", options: [sharedDivisionLabel, ...visibleDivisions], getValue: (part) => part.assignedDivision ?? sharedDivisionLabel },
@@ -117,7 +117,7 @@ export function InventoryPage({
     { key: "borrowedQuantity", label: "Borrowed quantity", type: "number", getValue: (part) => part.borrowedQuantity },
     { key: "damagedQuantity", label: "Damaged quantity", type: "number", getValue: (part) => part.damagedQuantity },
     { key: "status", label: "Status", type: "text", getValue: (part) => part.status },
-  ]
+  ], [visibleDivisions])
   const filteredParts = useMemo(() => {
     const query = search.trim().toLowerCase()
     const divisionParts = parts.filter(part => !divisionFilter ||
@@ -138,14 +138,12 @@ export function InventoryPage({
     ).sort((first, second) =>
       first.name.localeCompare(second.name, undefined, { sensitivity: "base" })
     )
-  }, [parts, search, divisionFilter, advancedFilters, advancedMatchMode])
+  }, [parts, search, divisionFilter, advancedFilters, advancedMatchMode, inventoryFilterFields])
   const paginatedParts = getPageItems(filteredParts, page)
   const partSelection = usePageSelection(paginatedParts.items, page)
   const selectedParts = paginatedParts.items.filter((part) =>
     partSelection.selectedIds.has(part.id)
   )
-
-  useEffect(() => setPage(1), [search, divisionFilter, advancedFilters, advancedMatchMode])
 
   async function savePart(part: Part) {
     const { id, ...input } = part
@@ -346,14 +344,14 @@ export function InventoryPage({
           <input
             type="search"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => { setSearch(event.target.value); setPage(1) }}
             placeholder="Search name, reference, category, manufacturer..."
             className="min-w-0 flex-1 rounded border border-gray-300 px-4 py-2 sm:w-[420px] sm:flex-none"
           />
           <select
             aria-label="Filter inventory by division"
             value={divisionFilter}
-            onChange={(event) => setDivisionFilter(event.target.value)}
+            onChange={(event) => { setDivisionFilter(event.target.value); setPage(1) }}
             className="max-w-full rounded border border-gray-300 px-4 py-2 text-sm"
           >
             <option value="">All accessible divisions</option>
@@ -367,6 +365,7 @@ export function InventoryPage({
             onApply={(conditions, mode) => {
               setAdvancedFilters(conditions)
               setAdvancedMatchMode(mode)
+              setPage(1)
             }}
           />
         </div>

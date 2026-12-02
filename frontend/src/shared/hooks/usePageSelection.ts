@@ -1,17 +1,18 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 
 export function usePageSelection<T extends { id: number }>(
   items: T[],
   page: number
 ) {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
+  const [selectedPage, setSelectedPage] = useState(page)
+  if (selectedPage !== page) {
+    setSelectedPage(page)
+    setSelectedIds(new Set())
+  }
   const pageIds = items.map((item) => item.id)
   const allSelected =
     pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id))
-
-  useEffect(() => {
-    setSelectedIds(new Set())
-  }, [page])
 
   function toggle(id: number) {
     setSelectedIds((current) => {

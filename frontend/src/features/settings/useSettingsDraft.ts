@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import type { ApiFetch } from "../../shared/api/apiClient"
 import { endpoints } from "../../shared/api/endpoints"
 import type { AppSettings } from "./settingsTypes"
@@ -34,13 +34,15 @@ export function useSettingsDraft({
     appSettings.inventoryCategories
   )
 
-  useEffect(() => {
+  const [settingsSource, setSettingsSource] = useState(appSettings)
+  if (settingsSource !== appSettings) {
+    setSettingsSource(appSettings)
     setLowStockThreshold(appSettings.lowStockThreshold)
     setLateReturnPenaltyStars(appSettings.lateReturnPenaltyStars)
     setDamagedItemPenaltyStars(appSettings.damagedItemPenaltyStars)
     setStockLocations(appSettings.stockLocations)
     setInventoryCategories(appSettings.inventoryCategories)
-  }, [appSettings])
+  }
 
   async function handleSaveLowStockThreshold() {
     try {

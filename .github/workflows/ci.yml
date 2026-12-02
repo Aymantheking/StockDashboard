@@ -1,0 +1,97 @@
+name: Quality gates
+
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: stock_ci
+          POSTGRES_PASSWORD: ci-fixture-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U stock_ci -d postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: ${{ job.services.postgres.ports[5432] }}
+      DB_USERNAME: stock_ci
+      DB_PASSWORD: ci-fixture-only
+      DB_DATABASE: postgres
+      VITE_API_URL: /api
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - run: npm ci --prefix backend
+      - run: npm ci --prefix frontend
+      - run: npm --prefix frontend run lint
+      - run: npm --prefix frontend test
+      - run: npm --prefix frontend run build
+      - working-directory: backend
+        run: npx --no-install tsc -p tsconfig.build.json --noEmit --noUnusedLocals --noUnusedParameters
+      - run: npm --prefix backend run build
+      - name: PostgreSQL integration, migrations and backend tests
+        working-directory: backend
+        shell: bash
+        run: |
+          node --test --test-concurrency=1 --test-reporter=tap test/*.test.cjs | tee "$RUNNER_TEMP/backend.tap"
+          grep -Ex '# skipped 0' "$RUNNER_TEMP/backend.tap"
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        component: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - if: matrix.component == 'backend'
+        run: docker build --target production --tag stock-ci-backend backend
+      - if: matrix.component == 'frontend'
+        run: docker build --target production --build-arg VITE_API_URL=/api --tag stock-ci-frontend frontend
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [backend, frontend]
+        scope: [all, production]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+      - if: matrix.scope == 'all'
+        working-directory: ${{ matrix.component }}
+        run: npm audit --audit-level=high
+      - if: matrix.scope == 'production'
+        working-directory: ${{ matrix.component }}
+        run: npm audit --omit=dev --audit-level=high

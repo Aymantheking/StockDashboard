@@ -44,5 +44,9 @@
     "@nestjs/platform-express": {
       "multer": "2.5.0"
     }
+  },
+  "engines": {
+    "node": "^22.23.5",
+    "npm": "^10.9.9"
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Building2, Repeat2, UserRound, MapPin, CalendarDays, SearchCheck, Check } from 'lucide-react'
 import type { ApiFetch } from '../../shared/api/apiClient'
 import type { Workspace } from './officeTypes'
@@ -17,13 +17,12 @@ export function WorkspaceAssignmentForm({apiFetch,direct,employees,workspaces,se
   initialAssignment?:Assignment;employeeId:string;onEmployeeChange:(value:string)=>void;onSaved:()=>void;linkReady?:boolean;loading?:boolean
 }){
   const api=useOfficeFetch(apiFetch)
-  const [workspaceId,setWorkspace]=useState(selectedWorkspace || initialAssignment?.workspaceId || '')
+  const [workspaceId,setWorkspace]=useState(initialAssignment?.workspaceId || selectedWorkspace || '')
   const [mode,setMode]=useState<WorkMode>(initialAssignment?.mode || 'FULL_ONSITE')
   const [startDate,setStart]=useState(selectedDate || localToday()),[endDate,setEnd]=useState(initialAssignment?.endDate || '')
   const [indefinite,setIndefinite]=useState(!initialAssignment?.endDate)
   const [referenceMonday,setMonday]=useState(initialAssignment?.referenceMonday || monday(selectedDate || localToday())),[officeWeek,setWeek]=useState(initialAssignment?.officeWeek || 'A')
   const [reason,setReason]=useState(''),[preview,setPreview]=useState<AssignmentPreview|null>(null),[previewKey,setPreviewKey]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('')
-  useEffect(()=>{if(initialAssignment){onEmployeeChange(String(initialAssignment.employeeId));setWorkspace(initialAssignment.workspaceId);setMode(initialAssignment.mode)}},[initialAssignment?.id])
   const effectiveEnd=indefinite?null:endDate || null
   const schedule={workspaceId,mode,startDate,endDate:effectiveEnd,referenceMonday:mode==='HYBRID'?referenceMonday:null,officeWeek:mode==='HYBRID'?officeWeek:null}
   const payload=direct?{...schedule,employeeId:Number(employeeId)}:{...schedule,reason}

@@ -1,14 +1,10 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 
 export function usePagination<T>(items: T[], pageSize = 10) {
   const [page, setPage] = useState(1)
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize))
 
-  useEffect(() => {
-    if (page > totalPages) {
-      setPage(totalPages)
-    }
-  }, [page, totalPages])
+  if (page > totalPages) setPage(totalPages)
 
   const result = useMemo(() => {
     const startIndex = (page - 1) * pageSize

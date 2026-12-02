@@ -1,6 +1,6 @@
 import { WorkflowStatusBadge } from "../../shared/components/WorkflowStatusBadge"
 import { divisions, collaboratorGroups } from "../../shared/types/organization"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { Eye, FileText, RotateCcw } from "lucide-react"
 import { BulkActionBar as BulkToolbar } from "../../shared/components/BulkActionBar"
 import { ConfirmModal as BulkConfirmModal } from "../../shared/components/ConfirmModal"
@@ -127,10 +127,6 @@ export function ReservationsPage({
   const paginatedRequests = getPageItems(filteredRequests, page)
   const reservationSelection = usePageSelection(paginatedRequests.items, page)
 
-  useEffect(() => {
-    setPage(1)
-  }, [search, dateSort, advancedFilters, advancedMatchMode])
-
   async function handleCreate(reservation: Reservation) {
     const requestType: "Borrow" | "Reservation" =
       reservation.status === "Borrowed" ? "Borrow" : "Reservation"
@@ -254,7 +250,7 @@ export function ReservationsPage({
             <input
               type="search"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { setSearch(event.target.value); setPage(1) }}
               placeholder="Search collaborator, part, reference..."
               className="min-w-0 flex-1 rounded border border-gray-300 px-4 py-2 sm:w-[300px] sm:flex-none"
             />
@@ -265,14 +261,16 @@ export function ReservationsPage({
               onApply={(conditions, mode) => {
                 setAdvancedFilters(conditions)
                 setAdvancedMatchMode(mode)
+                setPage(1)
               }}
             />
           </div>
           <select
             value={dateSort}
-            onChange={(event) =>
+            onChange={(event) => {
               setDateSort(event.target.value as typeof dateSort)
-            }
+              setPage(1)
+            }}
             className="rounded border border-gray-300 px-4 py-2"
             aria-label="Sort reservations by date"
           >

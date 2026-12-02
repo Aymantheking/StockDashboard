@@ -1,6 +1,6 @@
 import { useSettingsDraft } from "./useSettingsDraft"
 import { divisions } from "../../shared/types/organization"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { CheckCircle, XCircle } from "lucide-react"
 import type { ApiFetch } from "../../shared/api/apiClient"
 import { endpoints } from "../../shared/api/endpoints"
@@ -67,14 +67,13 @@ export function SettingsPage({
   >(null)
   const [rejectingUser, setRejectingUser] = useState<AuthUser | null>(null)
 
-  useEffect(() => {
-    if (!selectedUser) {
-      return
-    }
-
-    setRole(selectedUser.role)
-    setManagedDivision((selectedUser.managedDivision as Division) || "Division 1")
-  }, [selectedUserId, users.length])
+  const userDraftSource = JSON.stringify([selectedUser?.id, selectedUser?.role, selectedUser?.managedDivision])
+  const [previousUserDraftSource, setPreviousUserDraftSource] = useState(userDraftSource)
+  if (previousUserDraftSource !== userDraftSource) {
+    setPreviousUserDraftSource(userDraftSource)
+    setRole(selectedUser?.role || "Viewer")
+    setManagedDivision((selectedUser?.managedDivision as Division) || "Division 1")
+  }
 
   const {
     lowStockThreshold,

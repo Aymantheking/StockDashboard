@@ -22,6 +22,22 @@ test('Phase 2C identity, HTTP controls and deployment compatibility',{timeout:12
  const employee=async(email,extra={})=>m.save(Collaborator,m.create(Collaborator,{name:'Synthetic profile',email,role:'Engineer',division:'Division 1',group:'Group 1',...extra}))
  await employee(member.email,{responsibleManagerId:manager.id})
  async function call(path,{method='GET',body,headers={},token,instance=app,raw}={}){const response=await fetch(`${await instance.getUrl()}/api${path}`,{method,headers:{...(body!==undefined||raw!==undefined?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{}),...headers},...(body!==undefined?{body:JSON.stringify(body)}:{}),...(raw!==undefined?{body:raw}:{})});const text=await response.text();let data;try{data=JSON.parse(text)}catch{data=text}return{status:response.status,headers:response.headers,data,text}}
+ await t.test('liveness survives database probe failure and readiness exposes no database error',async()=>{
+  const ready=await call('/health/ready')
+  assert.equal(ready.status,200)
+  assert.deepEqual(ready.data,{status:'ready'})
+  assert.equal(ready.headers.get('cache-control'),'no-store')
+  const source=app.get(DataSource),query=source.query
+  source.query=async()=>{throw new Error('PRIVATE_DATABASE_PROBE_MARKER')}
+  try{
+   const unavailable=await call('/health/ready')
+   assert.equal(unavailable.status,503)
+   assert.deepEqual(unavailable.data,{status:'unavailable'})
+   const live=await call('/health/live',{headers:{'X-Request-Id':'client-supplied'}})
+   assert.deepEqual(live.data,{status:'alive'})
+   assert.match(live.headers.get('x-request-id'),/^[0-9a-f-]{36}$/)
+  }finally{source.query=query}
+ })
  const login=account=>call('/auth/login',{method:'POST',body:{email:account.email,password}})
  const adminToken=(await login(admin)).data.accessToken,managerToken=(await login(manager)).data.accessToken,memberToken=(await login(member)).data.accessToken
  await t.test('normalization and case/whitespace login preserve original IDs, fields and password hashes',async()=>{assert.equal(emailKey(' Example@SCALIAN.COM '),'example@scalian.com');assert.throws(()=>normalizedEmail({}),/valid email/);const user=await identity('Legacy Case','Collaborator',' Mixed.Case@scalian.com '),before=await r(User).findOneByOrFail({id:user.id}),response=await call('/auth/login',{method:'POST',body:{email:'mixed.case@SCALIAN.com',password}});assert.equal(response.status,201);assert.equal(response.data.user.id,user.id);assert.equal(response.data.user.passwordHash,undefined);assert.deepEqual(await r(User).findOneByOrFail({id:user.id}),before)})

@@ -27,8 +27,11 @@ Frontend visibility does not replace backend authorization.
 
 ## Local development
 
-Use Node/npm and a disposable local PostgreSQL database. Local validation uses
-Node 24; Dockerfiles currently use Node 22. They have not been standardized.
+Use Node **22.23.5** with npm **10.9.9** and a disposable PostgreSQL
+database. `.nvmrc`, the package engine ranges, GitHub Actions and the Node
+Docker build stages use the Node 22 line. Use PostgreSQL 16 for Compose
+parity and a Compose v2 client. The Windows examples below use `npm.cmd`
+and `Copy-Item`. On Linux use `npm` and `cp` with the same paths.
 
 ```powershell
 npm.cmd ci --prefix backend
@@ -99,18 +102,24 @@ do not run against the application database. Frontend tests use Node's test
 runner and Vite server rendering; its build includes TypeScript checks. Backend
 has no lint script.
 
-Phase 1 retains 72 backend and 17 frontend tests after retiring three tests for
-removed assignment-list filters. Existing frontend lint debt is 32 errors and
-seven warnings; rules are not suppressed. A frontend chunk-size warning remains.
-
 Optional `tools/office-ui-check.cjs` requires local Chrome and PostgreSQL CREATEDB
-access. It normally overwrites tracked `artifacts/office-ui` screenshots; use an
-isolated validation copy with redirected output when evidence must be preserved.
+access. It writes generated evidence under ignored `artifacts/generated`.
+
+[GitHub Actions quality gates](.github/workflows/ci.yml) use clean lockfile
+installs, test PostgreSQL, both production builds, lint, TypeScript unused
+checks and isolated dependency-audit jobs. High and critical advisories fail
+the audit jobs. The workflow has read-only repository permissions and no
+deployment job. A local command run and a GitHub Actions run are separate
+release evidence.
 
 ## Docker Compose
 
 Review environment configuration, backups and the deferred security/database
 findings before deployment. Build images without replacing running containers:
+
+See the [controlled release checklist](docs/security/PRODUCTION_RELEASE.md)
+and the [backup and recovery guide](docs/database/BACKUP_AND_RECOVERY.md)
+for prerequisites, health checks, restore rehearsal and rollback.
 
 ```powershell
 docker compose build

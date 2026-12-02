@@ -105,10 +105,6 @@ export function CollaboratorsPage({
     page
   )
 
-  useEffect(() => {
-    setPage(1)
-  }, [search, advancedFilters, advancedMatchMode])
-
   async function handleDelete(id: number) {
     try {
       setCollaboratorsError(null)
@@ -198,7 +194,7 @@ export function CollaboratorsPage({
               type="text"
               placeholder="Search by name or email..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setPage(1) }}
               className="min-w-0 flex-1 rounded border border-gray-300 px-4 py-2 sm:w-[300px] sm:flex-none"
             />
             <FilterPanel
@@ -208,6 +204,7 @@ export function CollaboratorsPage({
               onApply={(conditions, mode) => {
                 setAdvancedFilters(conditions)
                 setAdvancedMatchMode(mode)
+                setPage(1)
               }}
             />
           </div>

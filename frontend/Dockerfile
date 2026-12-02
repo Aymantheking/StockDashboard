@@ -1,4 +1,4 @@
-FROM node:22-alpine AS dependencies
+FROM node:22.23.5-alpine AS dependencies
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
@@ -14,7 +14,7 @@ ENV VITE_API_URL=$VITE_API_URL
 COPY . .
 RUN npm run build
 
-FROM nginx:1.27-alpine AS production
+FROM nginx:1.30-alpine AS production
 ENV CSP_CONNECT_SRC="'self' http://localhost:3000"
 COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html

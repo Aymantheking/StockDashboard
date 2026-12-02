@@ -16,7 +16,7 @@ export function ReservationModal({
   onSave: (reservation: Reservation) => void
 }) {
   const [form, setForm] = useState<Reservation>({
-    id: Date.now(),
+    id: 0,
     collaboratorId: collaborators[0]?.id || 0,
     partId: parts[0]?.id || 0,
     collaborator: collaborators[0]?.name || "",

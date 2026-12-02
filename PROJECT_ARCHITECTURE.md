@@ -593,10 +593,11 @@ TLS and production deployment require environment-specific verification.
 
 1. Configure and validate the external production reverse proxy and TLS for the
    intended deployment environment.
-2. Add CI/CD for linting, builds, tests, migrations, and image publishing.
+2. Review the GitHub Actions quality-gate results for the approved revision.
 3. Review existing duplicate employee identities before proposing a separately
    authorized remediation.
-4. Establish database backup, monitoring, audit logging, and retention policies.
+4. Apply the company backup, monitoring, logging and retention policies using
+   the rehearsed procedures.
 5. Prepare company Software Center packaging and managed desktop deployment
    after the web production process is stable.
 
@@ -622,8 +623,8 @@ The [root README](README.md) documents installation, development, build/test and
 Docker commands plus environment variables. Frontend build includes TypeScript
 checks. Backend integration tests create disposable fixture databases and
 require an isolated PostgreSQL connection. Backend unused-symbol checks run
-through TypeScript. The current frontend lint baseline is 31 errors and seven
-warnings. Browser runs write generated evidence to ignored paths and preserve
+through TypeScript. Phase 5 clears the frontend lint baseline. Browser runs
+write generated evidence to ignored paths and preserve
 the tracked Office references.
 
 Startup runs migrations and non-auth compatibility initialization. Phase 2B
@@ -675,3 +676,24 @@ Phase 4 uses the existing indexes and transaction boundaries. The
 [performance report](docs/audit/PHASE_4_PERFORMANCE_REPORT.md) records the
 implementation measurements and the [independent review](docs/audit/PHASE_4_FINAL_REVIEW.md)
 records the final validation and benchmark comparisons.
+
+## Phase 5 release preparation
+
+Node 22.23.5 and npm 10.9.9 are the reference toolchain. CI validates the
+two lockfiles, frontend lint, backend unused symbols, production builds,
+PostgreSQL migration and integration tests, Docker image builds and
+dependency advisories. The workflow has read-only permissions and performs
+no deployment.
+
+The legacy API root response remains available. Production Compose polls
+`/api/health/ready`, which checks PostgreSQL after application startup.
+`/api/health/live` reports process liveness independently. HTTP responses
+include an internally generated request ID, and unexpected-error logs
+record the ID without request bodies or credentials.
+
+The [controlled release guide](docs/security/PRODUCTION_RELEASE.md) covers
+startup, smoke checks, external TLS and rollback. The
+[recovery guide](docs/database/BACKUP_AND_RECOVERY.md) covers PostgreSQL
+backup, checksum verification and isolated restore. See the
+[Phase 5 report](docs/audit/PHASE_5_PRODUCTION_READINESS_REPORT.md) for
+validation evidence and production administrator prerequisites.

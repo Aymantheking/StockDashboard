@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { Pencil, Trash2 } from "lucide-react"
 import type { ApiFetch } from "../../shared/api/apiClient"
 import { endpoints } from "../../shared/api/endpoints"
@@ -71,10 +71,6 @@ export function SuppliersPage({
   )
   const paginatedSuppliers = getPageItems(filteredSuppliers, page)
   const supplierSelection = usePageSelection(paginatedSuppliers.items, page)
-
-  useEffect(() => {
-    setPage(1)
-  }, [search, advancedFilters, advancedMatchMode])
 
   async function handleSave(supplier: Supplier) {
     const { id, ...supplierPayload } = supplier
@@ -177,7 +173,7 @@ export function SuppliersPage({
               type="text"
               placeholder="Search suppliers..."
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { setSearch(event.target.value); setPage(1) }}
               className="min-w-0 flex-1 rounded border border-gray-300 px-4 py-2 sm:w-[300px] sm:flex-none"
             />
             <FilterPanel
@@ -187,6 +183,7 @@ export function SuppliersPage({
               onApply={(conditions, mode) => {
                 setAdvancedFilters(conditions)
                 setAdvancedMatchMode(mode)
+                setPage(1)
               }}
             />
           </div>
@@ -345,7 +342,7 @@ function SupplierModal({
 }) {
   const [form, setForm] = useState<Supplier>(
     supplier || {
-      id: Date.now(),
+      id: 0,
       name: "",
       contactPerson: "",
       email: "",

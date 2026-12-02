@@ -18,18 +18,29 @@ export function OfficeMapDetails({workspace,room,availability,meeting,selectedDa
   onNavigate:(page:string)=>void;onClear:()=>void;onConfigured:()=>void;onEditAssignment?:(assignment:Assignment)=>void;managedEmployees:number[]
 }){
   const api=useOfficeFetch(apiFetch),revision=useOfficeRevision()
-  const [upcoming,setUpcoming]=useState<Availability|null>(null),[enabled,setEnabled]=useState(true),[assignable,setAssignable]=useState(false)
+  const [upcoming,setUpcoming]=useState<Availability|null>(null),[enabled,setEnabled]=useState(workspace?.enabled ?? true),[assignable,setAssignable]=useState(workspace?.assignable ?? false)
   const [cancelling,setCancelling]=useState<Assignment|null>(null)
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('')
-  useEffect(()=>{setError('');setNotice('')},[workspace?.id])
-  useEffect(()=>{if(workspace){setEnabled(workspace.enabled);setAssignable(workspace.assignable)}},[workspace?.id,workspace?.enabled,workspace?.assignable])
-  useEffect(()=>{
+  const { id:workspaceId, enabled:workspaceEnabled, assignable:workspaceAssignable } = workspace ?? {}
+  const controlsKey = JSON.stringify([workspaceId,workspaceEnabled,workspaceAssignable])
+  const upcomingKey = JSON.stringify([workspaceId,selectedDate,revision])
+  const [previousControls,setPreviousControls] = useState(controlsKey)
+  const [previousUpcoming,setPreviousUpcoming] = useState(upcomingKey)
+  if (previousControls !== controlsKey) {
+    setPreviousControls(controlsKey)
+    setEnabled(workspaceEnabled ?? true)
+    setAssignable(workspaceAssignable ?? false)
+  }
+  if (previousUpcoming !== upcomingKey) {
+    setPreviousUpcoming(upcomingKey)
     setUpcoming(null)
-    if(!workspace)return
+  }
+  useEffect(()=>{
+    if(!workspaceId)return
     let active=true
     officeCall(api.current,`availability?date=${selectedDate}&week=true`).then(data=>{if(active)setUpcoming(data)}).catch(e=>{if(active)setError(e.message)})
     return ()=>{active=false}
-  },[api,workspace?.id,selectedDate,revision])
+  },[api,workspaceId,selectedDate,revision])
   async function mutate(path:string,body:unknown,message:string){
     setBusy(true);setError('');setNotice('')
     try{await officeCall(api.current,path,body,'PATCH');setNotice(message);onConfigured();announceOfficeChange()}

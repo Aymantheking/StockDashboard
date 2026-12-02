@@ -21,6 +21,18 @@ test('application startup rejects missing JWT configuration before database init
  assert.equal(result.status,1);assert.match(result.stderr,/JWT_SECRET/);assert(!result.stderr.includes('Unable to connect to the database'))
 })
 
+test('production startup diagnostics name invalid settings without printing their values',()=>{
+ const env={...process.env,NODE_ENV:'production',DB_HOST:'127.0.0.1',DB_PORT:'1',
+  DB_USERNAME:'fixture',DB_DATABASE:'fixture',DB_PASSWORD:randomBytes(16).toString('hex'),
+  JWT_SECRET:randomBytes(32).toString('hex'),CORS_ORIGIN:'https://fixture.example',TRUSTED_PROXY_CIDRS:''}
+ for(const [setting,value] of [['JWT_SECRET','short-startup-fixture'],['DB_PASSWORD','private-short'],['CORS_ORIGIN','invalid-origin-fixture'],['TRUSTED_PROXY_CIDRS','untrusted-proxy-fixture']]){
+  const result=spawnSync(process.execPath,['dist/main.js'],{cwd:path.resolve(__dirname,'..'),env:{...env,[setting]:value},encoding:'utf8',timeout:10000})
+  assert.equal(result.status,1)
+  assert(result.stderr.includes('startup_failed')&&result.stderr.includes(setting))
+  assert(!result.stderr.includes(value)&&!result.stdout.includes('database_bootstrap_started'))
+ }
+})
+
 test('explicit Admin initialization requires complete configuration and bcrypt-safe password length',()=>{
  assert.throws(()=>adminInitializationInput({}),/BOOTSTRAP_ADMIN/)
  const input={BOOTSTRAP_ADMIN_EMAIL:' first@example.test ',BOOTSTRAP_ADMIN_NAME:' First Admin ',BOOTSTRAP_ADMIN_PASSWORD:randomBytes(24).toString('base64url')}

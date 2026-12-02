@@ -1,6 +1,6 @@
 import { WorkflowStatusBadge } from "../../shared/components/WorkflowStatusBadge"
 import { divisions, collaboratorGroups } from "../../shared/types/organization"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { CheckCircle, ClipboardCheck, Eye, FileText, XCircle } from "lucide-react"
 import { BulkActionBar as BulkToolbar } from "../../shared/components/BulkActionBar"
 import { ConfirmModal as BulkConfirmModal } from "../../shared/components/ConfirmModal"
@@ -169,11 +169,6 @@ export function RequestsPage({
     missingPage
   )
 
-  useEffect(() => {
-    setPartPage(1)
-    setMissingPage(1)
-  }, [search, dateSort, advancedFilters, advancedMatchMode])
-
   async function handlePartRequestAction(
     id: number,
     action: "approve" | "reject" | "return" | "mark-damaged",
@@ -324,7 +319,7 @@ export function RequestsPage({
             <input
               type="search"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { setSearch(event.target.value); setPartPage(1); setMissingPage(1) }}
               placeholder="Search collaborator, part, reference..."
               className="min-w-0 flex-1 rounded border border-gray-300 px-4 py-2 sm:w-[300px] sm:flex-none"
             />
@@ -335,14 +330,18 @@ export function RequestsPage({
               onApply={(conditions, mode) => {
                 setAdvancedFilters(conditions)
                 setAdvancedMatchMode(mode)
+                setPartPage(1)
+                setMissingPage(1)
               }}
             />
           </div>
           <select
             value={dateSort}
-            onChange={(event) =>
+            onChange={(event) => {
               setDateSort(event.target.value as "oldest" | "latest")
-            }
+              setPartPage(1)
+              setMissingPage(1)
+            }}
             className="rounded border border-gray-300 bg-white px-4 py-2"
           >
             <option value="oldest">Oldest first</option>

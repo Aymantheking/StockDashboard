@@ -2,7 +2,7 @@ import { exportPurchaseListPdf, exportPurchaseListXlsx } from "./exportPurchaseL
 import { WorkflowStatusBadge } from "../../shared/components/WorkflowStatusBadge"
 import { defaultInventoryCategories as partCategories } from "../settings/settingsDefaults"
 import { divisions } from "../../shared/types/organization"
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 import {
   CheckCircle,
   ClipboardCheck,
@@ -168,10 +168,6 @@ export function PurchasesPage({
   const isPurchaseCreatedByAdmin = (purchase: Purchase) =>
     users.find((user) => user.id === purchase.requestedById)?.role === "Admin" ||
     (purchase.requestedById === currentUser.id && isAdmin)
-
-  useEffect(() => {
-    setPage(1)
-  }, [search, dateSort, advancedFilters, advancedMatchMode])
 
   async function savePurchase(input: Partial<Purchase>) {
     if (purchaseSaveInFlight.current) {
@@ -428,7 +424,7 @@ export function PurchasesPage({
             <input
               type="search"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { setSearch(event.target.value); setPage(1) }}
               placeholder="Search item, reference, category, supplier..."
               className="min-w-0 flex-1 rounded border border-gray-300 px-4 py-2 sm:w-[300px] sm:flex-none"
             />
@@ -439,14 +435,16 @@ export function PurchasesPage({
               onApply={(conditions, mode) => {
                 setAdvancedFilters(conditions)
                 setAdvancedMatchMode(mode)
+                setPage(1)
               }}
             />
           </div>
           <select
             value={dateSort}
-            onChange={(event) =>
+            onChange={(event) => {
               setDateSort(event.target.value as "latest" | "oldest")
-            }
+              setPage(1)
+            }}
             className="rounded border border-gray-300 bg-white px-4 py-2"
           >
             <option value="latest">Latest first</option>

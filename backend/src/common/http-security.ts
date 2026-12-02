@@ -49,7 +49,7 @@ export class SafeHttpExceptionFilter implements ExceptionFilter {
     const response = host.switchToHttp().getResponse<Response>()
     const status = error instanceof HttpException ? error.getStatus() : [400, 413].includes((error as {status?:number})?.status || 0) ? (error as {status:number}).status : 500
     if (status >= 500) {
-      const requestId = randomUUID()
+      const requestId = response.getHeader("X-Request-Id") ?? randomUUID()
       this.logger.error({ event: "request_failed", requestId, status, exception: error instanceof Error ? error.constructor.name : "Unknown" })
       response.status(500).json({ statusCode: 500, message: "Internal server error", requestId }); return
     }
@@ -76,6 +76,10 @@ export function configureHttpSecurity(app: INestApplication, config: ReturnType<
   const express = app.getHttpAdapter().getInstance()
   express.disable("x-powered-by")
   express.set("trust proxy", config.proxies.length ? config.proxies : false)
+  app.use((_request: Request, response: Response, next: () => void) => {
+    response.setHeader("X-Request-Id", randomUUID())
+    next()
+  })
   app.use(helmet({ strictTransportSecurity: false, xFrameOptions: { action: "deny" }, contentSecurityPolicy: { useDefaults: false, directives: { defaultSrc: ["'none'"], baseUri: ["'none'"], frameAncestors: ["'none'"] } } }))
   app.use(json({ limit: config.bodyLimit }), urlencoded({ extended: false, limit: config.bodyLimit, parameterLimit: 100 }))
   app.enableCors({ origin: (origin: string | undefined, callback: (error: Error | null, allowed?: boolean) => void) => callback(null, !origin || config.origins.includes(origin)), credentials: false, methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], allowedHeaders: ["Authorization", "Content-Type"], maxAge: 600 })

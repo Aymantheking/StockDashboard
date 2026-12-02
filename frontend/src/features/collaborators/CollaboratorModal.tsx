@@ -14,7 +14,7 @@ export function CollaboratorModal({
 }) {
   const [form, setForm] = useState<Collaborator>(
     collaborator || {
-      id: Date.now(),
+      id: 0,
       name: "",
       email: "",
       division: "Division 1",

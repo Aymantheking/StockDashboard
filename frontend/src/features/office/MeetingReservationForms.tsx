@@ -1,11 +1,16 @@
-﻿import { useEffect, useState } from 'react'
+﻿import { useState } from 'react'
 import { CalendarDays, UsersRound, Send, DoorOpen, Clock3 } from 'lucide-react'
 import type { MeetingDraft, MeetingRoom } from './meetingView'
 import { MEETING_START_TIMES, MEETING_END_TIMES, roomTimeOptions, selectedMeetingDuration } from './meetingView'
 import { localToday } from './workspaceView'
 export function MeetingForm({rooms,initial,busy,onSave,onContextChange,editing=false}:{rooms:MeetingRoom[];initial:Partial<MeetingDraft>;busy:boolean;onSave:(draft:MeetingDraft,comment:string)=>void;onContextChange?:(roomId:string,date:string)=>void;editing?:boolean}){
   const [draft,setDraft]=useState<MeetingDraft>({roomId:initial.roomId || '',date:initial.date || localToday(),startTime:initial.startTime || '10:00',endTime:initial.endTime || '11:00',title:initial.title || '',description:initial.description || '',participants:initial.participants || 1}),[comment,setComment]=useState('')
-  useEffect(()=>{setDraft(d=>({...d,roomId:initial.roomId || d.roomId,date:initial.date || d.date,startTime:initial.startTime || d.startTime,endTime:initial.endTime || d.endTime}))},[initial.roomId,initial.date,initial.startTime,initial.endTime])
+  const contextKey = JSON.stringify([initial.roomId, initial.date, initial.startTime, initial.endTime])
+  const [previousContext, setPreviousContext] = useState(contextKey)
+  if (previousContext !== contextKey) {
+    setPreviousContext(contextKey)
+    setDraft({...draft, roomId:initial.roomId || draft.roomId, date:initial.date || draft.date, startTime:initial.startTime || draft.startTime, endTime:initial.endTime || draft.endTime})
+  }
   const room=rooms.find(r=>r.id===draft.roomId),options=roomTimeOptions(room),duration=selectedMeetingDuration(draft.startTime,draft.endTime)
   const validTimes=options.starts.includes(draft.startTime)&&options.ends.includes(draft.endTime)&&duration>0
   function update(key:keyof MeetingDraft,value:string|number){setDraft(d=>({...d,[key]:value}));if(key==='roomId')onContextChange?.(String(value),draft.date);if(key==='date')onContextChange?.(draft.roomId,String(value))}

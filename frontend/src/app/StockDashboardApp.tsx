@@ -10,7 +10,7 @@ import {
   saveStoredSession,
   sessionExpiredMessage,
 } from "../features/auth/authSession"
-import { lazy, Suspense, useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useEffectEvent, useState } from "react"
 import { PageLoadBoundary } from "./PageLoadBoundary"
 import "../features/office/office.css"
 import "../features/office/officeRefinement.css"
@@ -188,7 +188,7 @@ function AuthenticatedApp({ authToken, currentUser, onLogout }: { authToken: str
     }
   }
 
-  useEffect(() => {
+  const loadSessionData = useEffectEvent(() => {
     if (!authToken || !currentUser) {
       return
     }
@@ -211,6 +211,12 @@ function AuthenticatedApp({ authToken, currentUser, onLogout }: { authToken: str
     if (currentUser.role === "Admin") {
       loadUsers()
     }
+  })
+  useEffect(() => {
+    let mounted = true
+    // Dispatch only after the session transport has been configured.
+    queueMicrotask(() => { if (mounted) loadSessionData() })
+    return () => { mounted = false }
   }, [authToken])
 
   const pages = getVisiblePages(currentUser)

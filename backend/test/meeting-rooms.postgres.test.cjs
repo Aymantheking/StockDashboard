@@ -82,6 +82,24 @@ test('Phase 3 authenticated PostgreSQL scenarios, permissions, privacy and concu
    await decide(manager,managerRequest.id,'approve','',403)
    await decide(admin,managerRequest.id,'approve','Executive review approved')
   })
+  await t.test('batched meeting list and calendar keep query counts bounded and redact unrelated bookings',async()=>{
+   const logQuery=m.connection.logger.logQuery
+   let queries=0
+   m.connection.logger.logQuery=()=>{queries++}
+   try {
+    const list=await api(manager,'GET','/office/meeting-room-requests')
+    assert(list.some(row=>row.id===first.id))
+    assert(queries<=9,`Meeting list issued ${queries} queries`)
+    queries=0
+    const calendar=await api(outside,'GET',`/office/meeting-rooms/S.R2/availability?date=${tomorrow}`)
+    assert.equal(calendar.approved.length,2)
+    assert(calendar.approved.every(row=>row.title===undefined))
+    assert.equal(calendar.pending.length,0)
+    assert(queries<=10,`Meeting calendar issued ${queries} queries`)
+   } finally {
+    m.connection.logger.logQuery=logQuery
+   }
+  })
   await t.test('Scenario 5: rejection preserves history and sends exactly one decision notification',async()=>{
    await decide(manager,overlap.id,'reject','',400)
    await decide(manager,overlap.id,'reject','Please choose a free interval')

@@ -644,3 +644,34 @@ uniqueness is blocked by existing duplicates. DB-004 remains deferred.
 See [Phase 2C runbook](docs/security/PHASE_2C_DEPLOYMENT.md). Phase 2B addresses DB-001/002/003 and
 TEST-002 without applying repairs to application data or broadening permissions. LDAP/SSO, directory synchronization
 and Software Center packaging remain proposed integrations.
+
+## Phase 4 performance
+
+The authenticated dashboard and login render from the entry bundle. Feature
+navigation uses a transition around a stable Suspense boundary with
+page-scoped error recovery. The current page stays visible until the next
+page can render. The Office tabs share one page instance and the entry
+retains the Office stylesheet order. Notification navigation observes
+deferred targets within the active session, including rows rendered after
+their containing section.
+Charts load with Analytics and PDF and XLSX libraries load when an export needs
+them. Opening Purchase or Suppliers refreshes supplier data, with the
+latest read winning within the session. The map owns
+its availability and room calendar reads. Workspace tabs can reuse a layout
+from the same mounted Office page until an Office change or retry. Meeting
+Room Reservations uses its own room reads.
+
+Workspace employee and availability reads batch identity resolution and apply
+the existing visibility rules before returning employee data. Meeting list and
+calendar reads share a batch of rooms, requester identities, approved intervals
+and active maintenance blocks. Analytics projects
+joined calculation inputs and retains the public inventory item shape. The
+inventory list resolves its stock threshold once. Admin notification summaries
+count the full recipient history and return up to 50 entries from the same
+statement snapshot. The list and summary use the same ID order when read
+state and creation time tie. Reminder generation runs before the summary.
+
+Phase 4 uses the existing indexes and transaction boundaries. The
+[performance report](docs/audit/PHASE_4_PERFORMANCE_REPORT.md) records the
+implementation measurements and the [independent review](docs/audit/PHASE_4_FINAL_REVIEW.md)
+records the final validation and benchmark comparisons.

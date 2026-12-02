@@ -183,7 +183,7 @@ export class PartsService implements OnModuleInit {
       stockAllocationNote: input.stockAllocationNote || "",
     } as Part
 
-    normalizedPart.status = await this.calculateStatus(normalizedPart)
+    normalizedPart.status = this.calculateStatus(normalizedPart, await this.settingsService.getLowStockThreshold())
     return normalizedPart
   }
 
@@ -240,21 +240,24 @@ export class PartsService implements OnModuleInit {
   }
 
   private async withCalculatedStatuses(parts: Part[]) {
-    return Promise.all(parts.map((part) => this.withCalculatedStatus(part)))
+    if (parts.length === 0) return []
+    const threshold = await this.settingsService.getLowStockThreshold()
+    return parts.map(part => this.withStatus(part, threshold))
   }
 
   private async withCalculatedStatus(part: Part) {
-    const status = await this.calculateStatus(part)
+    return this.withStatus(part, await this.settingsService.getLowStockThreshold())
+  }
+
+  private withStatus(part: Part, threshold: number) {
     return {
       ...part,
       quantity: part.availableQuantity,
-      status,
+      status: this.calculateStatus(part, threshold),
     }
   }
 
-  private async calculateStatus(part: Part) {
-    const threshold = await this.settingsService.getLowStockThreshold()
-
+  private calculateStatus(part: Part, threshold: number) {
     if (part.totalQuantity === 0 || part.availableQuantity === 0) {
       return "Not Available"
     }

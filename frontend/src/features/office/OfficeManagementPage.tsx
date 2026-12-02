@@ -1,5 +1,5 @@
 import type { Assignment } from './workspaceView'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Armchair, Building2, CalendarClock, MapPin, RefreshCw, Search, ZoomIn, ZoomOut, X } from 'lucide-react'
 import type { AuthUser } from '../auth/authTypes'
 import type { ApiFetch } from '../../shared/api/apiClient'
@@ -14,9 +14,6 @@ import type { MeetingAvailability, MeetingRoom as RoomConfiguration } from './me
 import type { OfficeLayout, Workspace, MeetingRoom } from './officeTypes'
 import type { Availability, MapFilter } from './officeMapView'
 import { workspaceMapStatus, meetingMapStatus, matchesMapSpace, occupancyStatistics, mapZoom } from './officeMapView'
-import './office.css'
-import './officeRefinement.css'
-import './officeWorkflow.css'
 
 export function OfficeManagementPage({page,currentUser,apiFetch,onNavigate}:{page:string;currentUser:AuthUser;apiFetch:ApiFetch;onNavigate:(page:string)=>void}){
   const api=useOfficeFetch(apiFetch),revision=useOfficeRevision()
@@ -26,32 +23,48 @@ export function OfficeManagementPage({page,currentUser,apiFetch,onNavigate}:{pag
   const [initialAssignment,setInitialAssignment]=useState<Assignment|undefined>()
   const [selectedId,setSelected]=useState<string|null>(null),[query,setQuery]=useState(''),[filter,setFilter]=useState<MapFilter>('all'),[zoom,setZoom]=useState(1)
   const [error,setError]=useState(''),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0),[managedEmployees,setManagedEmployees]=useState<number[]>([])
+  const loadedLayout = useRef<{ revision: number; refresh: number } | null>(null)
+  const mapPage = page === 'Office Map'
+  const needsLayout = page !== 'Meeting Room Reservations'
+  const roomIds = layout?.meetingRooms.map(room => room.id).join(',') ?? ''
   useEffect(()=>{
+    if (!needsLayout) return
+    // Workspace tabs can reuse a layout loaded by the map in this session.
+    // Both authoritative Office changes and explicit retries invalidate it.
+    if (!mapPage && loadedLayout.current?.revision === revision && loadedLayout.current.refresh === refresh) {
+      setLoading(false)
+      return
+    }
     let active=true
     setLoading(true);setError('')
-    Promise.all([officeCall(api.current,'layout'),officeCall(api.current,'meeting-rooms'),officeCall(api.current,'employees')]).then(([l,r,e])=>{
-      if(active){setLayout(l);setRoomConfigurations(r);setManagedEmployees(e.filter((item:{canAssign:boolean})=>item.canAssign).map((item:{id:number})=>item.id))}
+    Promise.all([officeCall(api.current,'layout'),mapPage ? officeCall(api.current,'meeting-rooms') : [],mapPage ? officeCall(api.current,'employees') : []]).then(([l,r,e])=>{
+      if(active){
+        loadedLayout.current = { revision, refresh }
+        setLayout(l);setRoomConfigurations(r);setManagedEmployees(e.filter((item:{canAssign:boolean})=>item.canAssign).map((item:{id:number})=>item.id))
+      }
     }).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)})
     return()=>{active=false}
-  },[api,revision,refresh])
+  },[api,mapPage,needsLayout,revision,refresh])
   useEffect(()=>{
+    if (!mapPage) return
     let active=true
     setAvailability(null)
     officeCall(api.current,`availability?date=${selectedDate}&week=${week}`).then(data=>{if(active)setAvailability(data)}).catch(e=>{if(active)setError(e.message)})
     return()=>{active=false}
-  },[api,selectedDate,week,revision,refresh])
+  },[api,mapPage,selectedDate,week,revision,refresh])
   useEffect(()=>{
-    if(!layout)return
+    if(!mapPage || !roomIds)return
     let active=true
     setRoomCalendars({})
-    Promise.allSettled(layout.meetingRooms.map(room=>officeCall(api.current,`meeting-rooms/${encodeURIComponent(room.id)}/availability?date=${selectedDate}`))).then(results=>{
+    const ids = roomIds.split(',')
+    Promise.allSettled(ids.map(id=>officeCall(api.current,`meeting-rooms/${encodeURIComponent(id)}/availability?date=${selectedDate}`))).then(results=>{
       if(!active)return
       const calendars:Record<string,MeetingAvailability>={}
-      for(let i=0;i<results.length;i++){const result=results[i];if(result.status==='fulfilled')calendars[layout.meetingRooms[i].id]=result.value;else setError('Some meeting-room availability could not be loaded. Please refresh.')}
+      for(let i=0;i<results.length;i++){const result=results[i];if(result.status==='fulfilled')calendars[ids[i]]=result.value;else setError('Some meeting-room availability could not be loaded. Please refresh.')}
       setRoomCalendars(calendars)
     })
     return()=>{active=false}
-  },[api,layout,selectedDate,revision,refresh])
+  },[api,mapPage,roomIds,selectedDate,revision,refresh])
   const mapLayout=layout?{...layout,meetingRooms:layout.meetingRooms.map(def=>{
     const room=roomConfigurations.find(r=>r.id===def.id)
     return {...def,name:room?.name || def.name,capacity:room?.capacity || def.capacity}
@@ -61,7 +74,6 @@ export function OfficeManagementPage({page,currentUser,apiFetch,onNavigate}:{pag
   const matches=(space:Workspace|MeetingRoom)=>matchesMapSpace(space,status(space),query,filter)
   const matching=mapLayout?[...mapLayout.workspaces,...mapLayout.meetingRooms].filter(matches).length:0
   const counts=occupancyStatistics(layout?.workspaces || [],availability)
-  const mapPage=page==='Office Map'
   return <section className="office-management" aria-labelledby="office-title">
     <header className="office-heading"><div><p className="office-eyebrow"><MapPin size={15}/> SCALIAN CASABLANCA · R+1</p><h1 id="office-title">{page}</h1><p className="office-subtitle">Your spaces. Your people. One clear view.</p></div><span className="office-signed-in">Signed in as <strong>{currentUser.name}</strong></span></header>
     <nav className="office-tabs" aria-label="Office Management">

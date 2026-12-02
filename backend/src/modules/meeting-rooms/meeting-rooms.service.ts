@@ -1,4 +1,5 @@
 import { assertMeetingAvailable, assertRoomBooking, findApprovedMeetingConflicts, findMeetingBlocks } from './meeting-availability'
+import { buildMeetingReadContext, type MeetingReadContext } from './meeting-read-context'
 import { notificationEntities } from "../notifications/notification-input"
 import { emailKey, uniqueEmailMatch } from "../../common/email-identity"
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
@@ -35,18 +36,18 @@ export class MeetingRoomsService {
     if (!employee) throw new BadRequestException('A unique existing employee profile must be linked to your account email')
     return employee
   }
-  private async team(m: EntityManager, e: Collaborator, u: AuthenticatedUser, requesterUserId: number) {
+  private async team(m: EntityManager, e: Collaborator, u: AuthenticatedUser, requesterUserId: number, read?: MeetingReadContext) {
     if (u.role !== UserRole.InventoryManager || e.responsibleManagerId !== u.id || requesterUserId === u.id) return false
-    const requester = await m.findOneBy(User, {id:requesterUserId})
+    const requester = read ? read.requesters.get(requesterUserId) : await m.findOneBy(User, {id:requesterUserId})
     return Boolean(requester && ![UserRole.Admin,UserRole.InventoryManager].includes(requester.role))
   }
-  private async visible(m: EntityManager, r: MeetingRoomReservation, u: AuthenticatedUser) {
+  private async visible(m: EntityManager, r: MeetingRoomReservation, u: AuthenticatedUser, read?: MeetingReadContext) {
     if (u.role === UserRole.Admin || r.requesterUserId === u.id) return true
-    const e = await m.findOneBy(Collaborator, { id:r.employeeId })
-    return Boolean(e && await this.team(m,e,u,r.requesterUserId))
+    const e = read ? read.employees.get(r.employeeId) : await m.findOneBy(Collaborator, { id:r.employeeId })
+    return Boolean(e && await this.team(m,e,u,r.requesterUserId,read))
   }
-  private async canDecide(m: EntityManager, r: MeetingRoomReservation, u: AuthenticatedUser) {
-    return r.requesterUserId !== u.id && (u.role === UserRole.Admin || await this.visible(m,r,u))
+  private async canDecide(m: EntityManager, r: MeetingRoomReservation, u: AuthenticatedUser, read?: MeetingReadContext) {
+    return r.requesterUserId !== u.id && (u.role === UserRole.Admin || await this.visible(m,r,u,read))
   }
   private async route(m: EntityManager, e: Collaborator, u: AuthenticatedUser) {
     if ([UserRole.Admin,UserRole.InventoryManager].includes(u.role) || !e.responsibleManagerId) return null
@@ -99,18 +100,20 @@ export class MeetingRoomsService {
       return r
     })
   }
-  private async enriched(m:EntityManager,r:MeetingRoomReservation,u:AuthenticatedUser) {
-    const room=await this.room(m,r.roomId), e=await m.findOneBy(Collaborator,{id:r.employeeId})
-    const conflicts=await findApprovedMeetingConflicts(m,r.roomId,r,r.id)
+  private async enriched(m:EntityManager,r:MeetingRoomReservation,u:AuthenticatedUser, read?: MeetingReadContext) {
+    const room = read ? read.rooms.get(r.roomId) : await this.room(m,r.roomId)
+    if (!room) throw new NotFoundException('Meeting room not found')
+    const e = read ? read.employees.get(r.employeeId) : await m.findOneBy(Collaborator,{id:r.employeeId})
+    const conflicts = read ? read.conflicts(r).filter(other => other.id !== r.id) : await findApprovedMeetingConflicts(m,r.roomId,r,r.id)
     const overlapping=[] as object[]
-    for(const other of conflicts) overlapping.push(await this.visible(m,other,u)
+    for(const other of conflicts) overlapping.push(await this.visible(m,other,u,read)
       ? {id:other.id,title:other.title,startAt:other.startAt,endAt:other.endAt,startTime:other.startTime,endTime:other.endTime}
       : {startAt:other.startAt,endAt:other.endAt,startTime:other.startTime,endTime:other.endTime})
     let unavailableReason:string|null=null
     try { assertRoomBooking(room,r) } catch(error) { unavailableReason=(error as Error).message }
-    if ((await findMeetingBlocks(m,room.id,r)).length) unavailableReason='Interval is blocked for maintenance'
+    if ((read ? read.blocks(r) : await findMeetingBlocks(m,room.id,r)).length) unavailableReason='Interval is blocked for maintenance'
     const own=r.requesterUserId===u.id
-    const canDecide=r.status==='PENDING' && await this.canDecide(m,r,u)
+    const canDecide=r.status==='PENDING' && await this.canDecide(m,r,u,read)
     return {...r,roomName:room.name,requesterName:e?.name || 'Employee',durationMinutes:(r.endAt.getTime()-r.startAt.getTime())/60000,
       canDecide,own,canCancel:u.role!==UserRole.Viewer && ['PENDING','APPROVED'].includes(r.status) && (u.role===UserRole.Admin || (own && (r.status==='PENDING' || r.startAt>new Date()))),
       canModify:u.role===UserRole.Admin && r.status==='APPROVED' && r.startAt>new Date(),conflicts:overlapping,unavailableReason}
@@ -124,8 +127,9 @@ export class MeetingRoomsService {
       if(u.role!==UserRole.Admin && emailKey(e.email)!==emailKey(u.email) && !(account && await this.team(m,e,u,account.id))) throw new ForbiddenException()
     }
     const rows=await m.find(MeetingRoomReservation,{...(employeeId ? {where:{employeeId}} : {}),order:{startAt:'DESC'}})
+    const read = rows.length ? await buildMeetingReadContext(m, rows) : undefined
     const result=[] as object[]
-    for(const r of rows) if(await this.visible(m,r,u)) result.push(await this.enriched(m,r,u))
+    for(const r of rows) if(await this.visible(m,r,u,read)) result.push(await this.enriched(m,r,u,read))
     return result
   }
   async detail(id:number,u:AuthenticatedUser) {
@@ -224,9 +228,10 @@ export class MeetingRoomsService {
     const date=validDate(value || meetingToday()),m=this.db.manager,room=await this.room(m,roomId)
     const rows=await m.find(MeetingRoomReservation,{where:{roomId,date,status:In(['PENDING','APPROVED'])},order:{startAt:'ASC'}})
     const blocks=await m.findBy(MeetingRoomBlockedInterval,{roomId,date,active:true})
+    const read = rows.length ? await buildMeetingReadContext(m, rows, room) : undefined
     const approved=rows.filter(r=>r.status==='APPROVED'),pending=[] as object[],meetings=[] as object[]
     for(const r of rows) {
-      if(await this.visible(m,r,u)) (r.status==='PENDING'?pending:meetings).push(await this.enriched(m,r,u))
+      if(await this.visible(m,r,u,read)) (r.status==='PENDING'?pending:meetings).push(await this.enriched(m,r,u,read))
       else if(r.status==='APPROVED') meetings.push({status:'APPROVED',startAt:r.startAt,endAt:r.endAt,startTime:r.startTime,endTime:r.endTime})
     }
     const slots=Array.from({length:(MEETING_WINDOW_END-MEETING_WINDOW_START)/30},(_,i)=>{

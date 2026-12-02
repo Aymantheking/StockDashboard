@@ -1,5 +1,5 @@
 import type { AuthSession } from "../features/auth/authSession"
-import { useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import { endpoints } from "../shared/api/endpoints"
 import type { Purchase } from "../features/purchases/purchasesTypes"
 import type { Supplier } from "../features/suppliers/suppliersTypes"
@@ -15,6 +15,7 @@ export function useProcurementData(requestSession: AuthSession, role: AuthUser["
   const [suppliers, setSuppliers] = useState<Supplier[]>([])
   const [isLoadingSuppliers, setIsLoadingSuppliers] = useState(false)
   const [suppliersError, setSuppliersError] = useState<string | null>(null)
+  const latestSupplierLoad = useRef(0)
   const apiFetch = requestSession.fetch
 
   async function loadPurchases() {
@@ -44,14 +45,16 @@ export function useProcurementData(requestSession: AuthSession, role: AuthUser["
     }
   }
 
-  async function loadSuppliers() {
-    const isCurrent = requestSession.checkpoint()
+  const loadSuppliers = useCallback(async () => {
+    const isCurrentSession = requestSession.checkpoint()
     if (
-      role !== "Admin" &&
-      role !== "Inventory Manager"
+      !isCurrentSession() ||
+      (role !== "Admin" && role !== "Inventory Manager")
     ) {
       return
     }
+    const load = ++latestSupplierLoad.current
+    const isCurrent = () => isCurrentSession() && load === latestSupplierLoad.current
 
     try {
       setIsLoadingSuppliers(true)
@@ -62,14 +65,15 @@ export function useProcurementData(requestSession: AuthSession, role: AuthUser["
         throw new Error("Failed to load suppliers")
       }
 
-      setSuppliers((await response.json()) as Supplier[])
+      const data = (await response.json()) as Supplier[]
+      if (isCurrent()) setSuppliers(data)
     } catch {
       if (!isCurrent()) return
       setSuppliersError("Failed to load suppliers")
     } finally {
       if (isCurrent()) setIsLoadingSuppliers(false)
     }
-  }
+  }, [apiFetch, requestSession, role])
 
   return {
     purchases,

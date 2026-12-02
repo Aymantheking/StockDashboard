@@ -1,4 +1,3 @@
-import { downloadAnalyticsPdf } from "./downloadAnalyticsPdf"
 import { defaultInventoryCategories as categoryNames } from "../settings/settingsDefaults"
 import {
   Bar,
@@ -12,6 +11,7 @@ import {
   YAxis,
 } from "recharts"
 import { Download } from "lucide-react"
+import { useState } from "react"
 import type { AuthUser } from "../auth/authTypes"
 import type { Collaborator } from "../collaborators/collaboratorsTypes"
 import type { Part } from "../inventory/inventoryTypes"
@@ -79,6 +79,7 @@ export function AnalyticsPage({
   users: AuthUser[]
   lowStockThreshold: number
 }) {
+  const [exportError, setExportError] = useState("")
   const inventoryByCategory =
     analyticsSummary?.inventoryByCategory.map((category) => ({
       name: category.category,
@@ -117,13 +118,24 @@ export function AnalyticsPage({
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-3xl font-bold">Analytics</h2>
         <button
-          onClick={() => downloadAnalyticsPdf({ analyticsSummary, currentUser, parts, partRequests, missingItemRequests, purchases, collaborators, users, lowStockThreshold, currency })}
+          onClick={async () => {
+            setExportError("")
+            try {
+              const { downloadAnalyticsPdf } = await import("./downloadAnalyticsPdf")
+              await downloadAnalyticsPdf({ analyticsSummary, currentUser, parts, partRequests, missingItemRequests, purchases, collaborators, users, lowStockThreshold, currency })
+            } catch {
+              setExportError("Failed to download the analytics report. Reload the application and try again.")
+            }
+          }}
           className="inline-flex items-center justify-center gap-2 rounded bg-yellow-400 px-4 py-2 font-semibold text-black transition hover:bg-yellow-300"
         >
           <Download className="h-4 w-4" />
           Download PDF Report
         </button>
       </div>
+      {exportError && (
+        <p role="alert" className="mb-6 rounded border border-red-200 bg-red-50 px-4 py-3 text-red-700">{exportError}</p>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6 mb-8">
         <StatCard label="Total Parts" value={String(analyticsSummary.totalParts)} />

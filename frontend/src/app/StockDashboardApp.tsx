@@ -10,23 +10,18 @@ import {
   saveStoredSession,
   sessionExpiredMessage,
 } from "../features/auth/authSession"
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
+import { PageLoadBoundary } from "./PageLoadBoundary"
+import "../features/office/office.css"
+import "../features/office/officeRefinement.css"
+import "../features/office/officeWorkflow.css"
 import { endpoints } from "../shared/api/endpoints"
 import { hasRole } from "../shared/utils/permissions"
-import { PurchasesPage } from "../features/purchases/PurchasesPage"
-import { InventoryPage } from "../features/inventory/InventoryPage"
-import { CollaboratorsPage as Collaborators } from "../features/collaborators/CollaboratorsPage"
-import { SuppliersPage } from "../features/suppliers/SuppliersPage"
-import { SettingsPage } from "../features/settings/SettingsPage"
 import type { MissingItemRequest, PartRequest } from "../features/requests/requestsTypes"
-import { RequestsPage } from "../features/requests/RequestsPage"
-import { MyRequestsPage } from "../features/requests/MyRequestsPage"
-import { ReservationsPage } from "../features/reservations/ReservationsPage"
 import type { AnalyticsSummary } from "../features/analytics/analyticsTypes"
 import type { AuthResponse, AuthUser } from "../features/auth/authTypes"
 import { LoginPage } from "../features/auth/LoginPage"
 import { DashboardPage as Dashboard } from "../features/dashboard/DashboardPage"
-import { AnalyticsPage as Analytics } from "../features/analytics/AnalyticsPage"
 import {
   NotificationsDropdown as NotificationDropdown,
 } from "../features/notifications/NotificationsDropdown"
@@ -35,9 +30,19 @@ import { Header } from "./layout/Header"
 import { Sidebar } from "./layout/Sidebar"
 import { SidebarSection as SidebarNavigation } from "./layout/SidebarSection"
 import { getVisiblePages, officePages } from "./routes"
-import { OfficeManagementPage } from "../features/office/OfficeManagementPage"
 import { configureApiClient } from "../services/api/client"
 import { requestApi } from "../services/api/requestApi"
+
+const PurchasesPage = lazy(() => import("../features/purchases/PurchasesPage").then(module => ({ default: module.PurchasesPage })))
+const InventoryPage = lazy(() => import("../features/inventory/InventoryPage").then(module => ({ default: module.InventoryPage })))
+const Collaborators = lazy(() => import("../features/collaborators/CollaboratorsPage").then(module => ({ default: module.CollaboratorsPage })))
+const SuppliersPage = lazy(() => import("../features/suppliers/SuppliersPage").then(module => ({ default: module.SuppliersPage })))
+const SettingsPage = lazy(() => import("../features/settings/SettingsPage").then(module => ({ default: module.SettingsPage })))
+const RequestsPage = lazy(() => import("../features/requests/RequestsPage").then(module => ({ default: module.RequestsPage })))
+const MyRequestsPage = lazy(() => import("../features/requests/MyRequestsPage").then(module => ({ default: module.MyRequestsPage })))
+const ReservationsPage = lazy(() => import("../features/reservations/ReservationsPage").then(module => ({ default: module.ReservationsPage })))
+const Analytics = lazy(() => import("../features/analytics/AnalyticsPage").then(module => ({ default: module.AnalyticsPage })))
+const OfficeManagementPage = lazy(() => import("../features/office/OfficeManagementPage").then(module => ({ default: module.OfficeManagementPage })))
 
 const ANALYTICS_API_URL = endpoints.analyticsSummary
 
@@ -110,7 +115,7 @@ function AuthenticatedApp({ authToken, currentUser, onLogout }: { authToken: str
     suppliersError,
     setSuppliersError,
     loadPurchases,
-    loadSuppliers,
+    loadSuppliers: reloadSuppliers,
   } = useProcurementData(requestSession, currentUser.role)
   const {
     notificationSummary,
@@ -201,7 +206,6 @@ function AuthenticatedApp({ authToken, currentUser, onLogout }: { authToken: str
       loadReservations()
       loadAnalytics()
       loadPurchases()
-      loadSuppliers()
     }
 
     if (currentUser.role === "Admin") {
@@ -226,6 +230,12 @@ function AuthenticatedApp({ authToken, currentUser, onLogout }: { authToken: str
   const canUsePurchases = hasRole(currentUser, ["Admin", "Inventory Manager"])
   const activeVisiblePage =
     activePage === "Dashboard" || pages.includes(activePage) ? activePage : pages[0]
+  useEffect(() => {
+    if (activeVisiblePage === "Purchase" || activeVisiblePage === "Suppliers") {
+      void reloadSuppliers()
+    }
+  }, [activeVisiblePage, reloadSuppliers])
+
   const notificationCount = notificationSummary.totalUnread
 
   return (
@@ -267,6 +277,8 @@ function AuthenticatedApp({ authToken, currentUser, onLogout }: { authToken: str
         </Sidebar>
       }
     >
+      <Suspense fallback={<p className="p-6 text-gray-500" role="status">Loading page…</p>}>
+        <PageLoadBoundary key={officePages.includes(activeVisiblePage) ? "Office Management" : activeVisiblePage}>
           {officePages.includes(activeVisiblePage) && (
             <OfficeManagementPage key={currentUser.id} page={activeVisiblePage} currentUser={currentUser} apiFetch={apiFetch} onNavigate={setActivePage} />
           )}
@@ -345,7 +357,7 @@ function AuthenticatedApp({ authToken, currentUser, onLogout }: { authToken: str
               isLoadingSuppliers={isLoadingSuppliers}
               suppliersError={suppliersError}
               apiFetch={apiFetch}
-              reloadSuppliers={loadSuppliers}
+              reloadSuppliers={reloadSuppliers}
               setSuppliersError={setSuppliersError}
               canEditSuppliers={
                 currentUser.role === "Admin" ||
@@ -433,6 +445,8 @@ function AuthenticatedApp({ authToken, currentUser, onLogout }: { authToken: str
               reloadNotificationSummary={loadNotificationSummary}
             />
           )}
+        </PageLoadBoundary>
+      </Suspense>
     </AppLayout>
   )
 }

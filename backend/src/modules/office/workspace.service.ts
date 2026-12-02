@@ -1,8 +1,8 @@
 import { notificationEntities } from "../notifications/notification-input"
-import { emailKey, uniqueEmailMatch } from "../../common/email-identity"
+import { emailKey, emailKeySql, uniqueEmailMatch } from "../../common/email-identity"
 import { assignmentDto, requestDto, decisionDto, workspaceInput as workspaceInputForPreview, WorkspaceInput } from "./workspace.dto"
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from "@nestjs/common"
-import { DataSource, EntityManager } from "typeorm"
+import { DataSource, EntityManager, In } from "typeorm"
 import { AuthenticatedUser } from "../../common/authenticated-request"
 import { Collaborator } from "../collaborators/collaborator.entity"
 import { User, UserRole } from "../users/user.entity"
@@ -42,20 +42,40 @@ export class WorkspaceService {
     if (!current) throw new ForbiddenException()
     return current
   }
-  private async canManage(m: EntityManager, u: AuthenticatedUser, e: Collaborator) {
+  private async accountsForEmployees(m: EntityManager, employees: Collaborator[]) {
+    const emails = [...new Set(employees.map(employee => emailKey(employee.email)))]
+    const accounts = emails.length
+      ? await m.getRepository(User).createQueryBuilder("account")
+        .select(["account.id", "account.email", "account.role"])
+        .where(emailKeySql("account.email") + " = ANY(:emails)", { emails })
+        .getMany()
+      : []
+    const matches = new Map<string, User | null>()
+    for (const account of accounts) {
+      const key = emailKey(account.email)
+      matches.set(key, matches.has(key) ? null : account)
+    }
+    return (employee: Collaborator) => {
+      const account = matches.get(emailKey(employee.email))
+      if (account === null) throw new ConflictException("Ambiguous identity; contact Admin for a reviewed correction")
+      return account
+    }
+  }
+  private async canManage(m: EntityManager, u: AuthenticatedUser, e: Collaborator, lookup?: (employee: Collaborator) => User | undefined) {
     if (u.role === UserRole.Admin) return true
-    const account = await this.account(m, e)
+    const account = lookup ? lookup(e) : await this.account(m, e)
     return u.role === UserRole.InventoryManager && e.responsibleManagerId === u.id &&
       emailKey(e.email) !== emailKey(u.email) && account?.role !== UserRole.InventoryManager && account?.role !== UserRole.Admin
   }
-  private async visible(m: EntityManager, u: AuthenticatedUser, e: Collaborator) {
-    return await this.owns(m, u, e) || await this.canManage(m, u, e)
+  private async visible(m: EntityManager, u: AuthenticatedUser, e: Collaborator, lookup?: (employee: Collaborator) => User | undefined) {
+    return await this.owns(m, u, e) || await this.canManage(m, u, e, lookup)
   }
   async employees(u: AuthenticatedUser) {
     const m = this.db.manager
     const all = await m.find(Collaborator, { order: { name: 'ASC' } })
+    const lookup = u.role === UserRole.Admin ? undefined : await this.accountsForEmployees(m, all)
     const result: { id: number; name: string; email: string; division: string; responsibleManagerId: number | null; canAssign: boolean }[] = []
-    for (const e of all) if (await this.visible(m, u, e)) result.push({ id: e.id, name: e.name, email: e.email, division: e.division, responsibleManagerId: e.responsibleManagerId, canAssign: await this.canManage(m, u, e) })
+    for (const e of all) if (await this.visible(m, u, e, lookup)) result.push({ id: e.id, name: e.name, email: e.email, division: e.division, responsibleManagerId: e.responsibleManagerId, canAssign: await this.canManage(m, u, e, lookup) })
     return result
   }
   async managers(u: AuthenticatedUser) {
@@ -79,7 +99,8 @@ export class WorkspaceService {
   }
   async assignments(u: AuthenticatedUser) {
     const employees = await this.employees(u)
-    return (await this.db.manager.find(WorkspaceAssignment, { order: { startDate: 'DESC' } })).filter(a => employees.some(e => e.id === a.employeeId))
+    const employeeIds = new Set(employees.map(employee => employee.id))
+    return (await this.db.manager.find(WorkspaceAssignment, { order: { startDate: 'DESC' } })).filter(a => employeeIds.has(a.employeeId))
   }
   async profile(id: number | undefined, u: AuthenticatedUser) {
     const m = this.db.manager, e = id ? await this.employee(m, id) : await this.own(m, u)
@@ -112,12 +133,25 @@ export class WorkspaceService {
     const m = this.db.manager, all = await m.findBy(WorkspaceAssignment, { cancelled: false })
     const result: Record<string, object> = {}
     const dates = Array.from({ length: week ? 7 : 1 }, (_, i) => date(day(value) + i))
+    const workspaceIds = new Set(workspaces.map(workspace => workspace.id))
+    const assignmentsByWorkspace = new Map<string, WorkspaceAssignment[]>()
+    for (const assignment of all) {
+      if (!workspaceIds.has(assignment.workspaceId) || !dates.some(d => occupies(assignment, d))) continue
+      const occupants = assignmentsByWorkspace.get(assignment.workspaceId) ?? []
+      occupants.push(assignment)
+      assignmentsByWorkspace.set(assignment.workspaceId, occupants)
+    }
+    const employeeIds = [...new Set([...assignmentsByWorkspace.values()].flatMap(rows => rows.map(a => a.employeeId)))]
+    const employees = employeeIds.length ? await m.findBy(Collaborator, { id: In(employeeIds) }) : []
+    const employeesById = new Map(employees.map(employee => [employee.id, employee]))
+    const lookup = u.role === UserRole.Admin ? undefined : await this.accountsForEmployees(m, employees)
     for (const w of workspaces) {
-      const occupants = all.filter(a => a.workspaceId === w.id && dates.some(d => occupies(a, d)))
+      const occupants = assignmentsByWorkspace.get(w.id) ?? []
       const details: object[] = []
       for (const a of occupants) {
-        const e = await this.employee(m, a.employeeId)
-        if (await this.visible(m, u, e)) details.push({ ...a, employeeName: e.name })
+        const e = employeesById.get(a.employeeId)
+        if (!e) throw new NotFoundException("Employee profile not found")
+        if (await this.visible(m, u, e, lookup)) details.push({ ...a, employeeName: e.name })
       }
       result[w.id] = { occupied: occupants.length > 0, occupants: details,
         occupiedDates: dates.filter(d => occupants.some(a => occupies(a, d))), periodDays: dates.length }

@@ -272,8 +272,10 @@ export function PurchasesPage({
     }
 
     if (bulkAction === "reports") {
-      const doc = await createPurchaseReportPdf(selectedPurchases, getCreatedBy)
-      doc.save(`purchase-reports-${getTodayDate()}.pdf`)
+      await exportReport(async () => {
+        const doc = await createPurchaseReportPdf(selectedPurchases, getCreatedBy)
+        doc.save(`purchase-reports-${getTodayDate()}.pdf`)
+      })
       setBulkAction(null)
       return
     }
@@ -361,6 +363,14 @@ export function PurchasesPage({
     doc.save(`purchase-report-${purchase.id}.pdf`)
   }
 
+  async function exportReport(download: () => Promise<void>) {
+    setPurchasesError(null)
+    try {
+      await download()
+    } catch {
+      setPurchasesError("Failed to download the purchase report. Reload the application and try again.")
+    }
+  }
 
   return (
     <>
@@ -373,14 +383,14 @@ export function PurchasesPage({
         </div>
         <div className="flex flex-wrap gap-2">
           <button
-            onClick={() => exportPurchaseListPdf(filteredPurchases)}
+            onClick={() => exportReport(() => exportPurchaseListPdf(filteredPurchases))}
             className="inline-flex items-center gap-2 rounded border px-4 py-2 font-semibold"
           >
             <FileText className="h-4 w-4" />
             Export PDF
           </button>
           <button
-            onClick={() => exportPurchaseListXlsx(filteredPurchases, getCreatedBy)}
+            onClick={() => exportReport(() => exportPurchaseListXlsx(filteredPurchases, getCreatedBy))}
             className="inline-flex items-center gap-2 rounded border px-4 py-2 font-semibold"
           >
             <Download className="h-4 w-4" />
@@ -408,7 +418,7 @@ export function PurchasesPage({
           </div>
         )}
         {purchasesError && (
-          <div className="mb-6 rounded border border-red-200 bg-red-50 px-4 py-3 text-red-700">
+          <div role="alert" className="mb-6 rounded border border-red-200 bg-red-50 px-4 py-3 text-red-700">
             {purchasesError}
           </div>
         )}
@@ -773,14 +783,14 @@ export function PurchasesPage({
           title="Download Purchase Report"
           onClose={() => setReportPurchase(null)}
           onDownloadPdf={async () => {
-            await downloadPurchasePdf(reportPurchase)
+            await exportReport(() => downloadPurchasePdf(reportPurchase))
             setReportPurchase(null)
           }}
-          onDownloadXlsx={() => {
-            downloadPurchaseReportXlsx(
+          onDownloadXlsx={async () => {
+            await exportReport(() => downloadPurchaseReportXlsx(
               reportPurchase,
               getCreatedBy(reportPurchase)
-            )
+            ))
             setReportPurchase(null)
           }}
         />

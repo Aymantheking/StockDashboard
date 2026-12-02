@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { startTransition, useCallback, useEffect, useRef, useState } from "react"
 import type {
   NotificationItemSummary,
   NotificationSummary,
@@ -13,6 +13,7 @@ export function useAppNavigation(markNotificationSeen: (id: string) => Promise<v
   } | null>(null)
   const [isNotificationOpen, setIsNotificationOpen] = useState(false)
   const notificationScroll = useRef<number | undefined>(undefined)
+  const notificationObserver = useRef<MutationObserver | undefined>(undefined)
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
     () => localStorage.getItem("stockdashboard_sidebar_collapsed") === "true"
   )
@@ -24,22 +25,34 @@ export function useAppNavigation(markNotificationSeen: (id: string) => Promise<v
     )
   }, [isSidebarCollapsed])
 
-  useEffect(() => () => window.clearTimeout(notificationScroll.current), [])
+  const cancelNotificationScroll = useCallback(() => {
+    window.clearTimeout(notificationScroll.current)
+    notificationObserver.current?.disconnect()
+  }, [])
+  useEffect(() => cancelNotificationScroll, [cancelNotificationScroll])
+
+  const navigate = useCallback((page: string) => {
+    cancelNotificationScroll()
+    startTransition(() => setActivePage(page))
+  }, [cancelNotificationScroll])
 
   function handleNotificationNavigate(item: NotificationItemSummary) {
     if (!item.isRead) {
       void markNotificationSeen(item.id)
     }
-    setActivePage(item.targetPage)
     setIsNotificationOpen(false)
-    setHighlightTarget({
-      targetPage: item.targetPage,
-      targetSection: item.targetSection,
-      targetId: item.targetId,
+    startTransition(() => {
+      setActivePage(item.targetPage)
+      setHighlightTarget({
+        targetPage: item.targetPage,
+        targetSection: item.targetSection,
+        targetId: item.targetId,
+      })
     })
 
-    window.clearTimeout(notificationScroll.current)
-    notificationScroll.current = window.setTimeout(() => {
+    cancelNotificationScroll()
+    let scrolledToSection = false
+    function scrollToTarget() {
       const targetElement =
         item.targetId !== undefined
           ? document.getElementById(
@@ -50,8 +63,24 @@ export function useAppNavigation(markNotificationSeen: (id: string) => Promise<v
         ? document.getElementById(item.targetSection)
         : document.getElementById(item.targetPage)
 
-      const destination = targetElement || sectionElement
-      destination?.scrollIntoView({ behavior: "smooth", block: "center" })
+      if (targetElement) {
+        targetElement.scrollIntoView({ behavior: "smooth", block: "center" })
+        return true
+      }
+      if (sectionElement && !scrolledToSection) {
+        sectionElement.scrollIntoView({ behavior: "smooth", block: "center" })
+        scrolledToSection = true
+      }
+      return scrolledToSection && item.targetId === undefined
+    }
+    notificationScroll.current = window.setTimeout(() => {
+      if (scrollToTarget()) return
+      const observer = new MutationObserver(() => {
+        if (scrollToTarget()) cancelNotificationScroll()
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+      notificationObserver.current = observer
+      notificationScroll.current = window.setTimeout(cancelNotificationScroll, 5000)
     }, 100)
   }
 
@@ -61,7 +90,7 @@ export function useAppNavigation(markNotificationSeen: (id: string) => Promise<v
 
   return {
     activePage,
-    setActivePage,
+    setActivePage: navigate,
     highlightTarget,
     isNotificationOpen,
     isSidebarCollapsed,

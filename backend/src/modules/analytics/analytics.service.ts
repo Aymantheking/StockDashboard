@@ -29,9 +29,22 @@ export class AnalyticsService {
     let [parts, collaborators, requests, purchases, lowStockThreshold] =
       await Promise.all([
         this.partsRepository.find(),
-        this.collaboratorsRepository.find(),
-        this.requestsRepository.find({ relations: ["part", "collaborator"] }),
-        this.purchasesRepository.find(),
+        this.collaboratorsRepository.find({ select: { id: true, name: true, division: true, group: true } }),
+        this.requestsRepository.find({
+          relations: { part: true, collaborator: true },
+          select: {
+            id: true, collaboratorId: true, status: true, requestType: true, quantity: true,
+            part: { id: true, name: true, assignedDivision: true },
+            collaborator: { id: true, division: true },
+          },
+        }),
+        this.purchasesRepository.find({
+          select: {
+            id: true, itemName: true, category: true, supplierName: true, division: true,
+            status: true, quantity: true, unitPrice: true, totalPrice: true,
+            receivedDate: true, updatedAt: true, createdAt: true,
+          },
+        }),
         this.settingsService.getLowStockThreshold(),
       ])
 

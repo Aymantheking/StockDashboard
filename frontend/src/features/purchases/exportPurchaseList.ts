@@ -1,11 +1,9 @@
-import { jsPDF } from "jspdf"
-import autoTable from "jspdf-autotable"
-import * as XLSX from "xlsx-js-style"
 import { getTodayDate } from "../../shared/utils/formatDate"
 import { addPdfHeaderLogo, loadLogoDataUrl } from "../../shared/utils/downloadReports"
 import type { Purchase } from "./purchasesTypes"
 
 export async function exportPurchaseListPdf(filteredPurchases: Purchase[]) {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")])
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" })
   try {
     const logo = await loadLogoDataUrl()
@@ -52,7 +50,8 @@ export async function exportPurchaseListPdf(filteredPurchases: Purchase[]) {
   doc.save(`purchase-list-${getTodayDate()}.pdf`)
 }
 
-export function exportPurchaseListXlsx(filteredPurchases: Purchase[], getCreatedBy: (purchase: Purchase) => string) {
+export async function exportPurchaseListXlsx(filteredPurchases: Purchase[], getCreatedBy: (purchase: Purchase) => string) {
+  const XLSX = await import("xlsx-js-style")
   const exportRows = filteredPurchases.map((purchase) => ({
       ID: purchase.id,
       Item: purchase.itemName,

@@ -41,7 +41,7 @@ export class NotificationsService {
   async findAll(user: AuthenticatedUser) {
     const notifications = await this.notificationsRepository.find({
       where: { recipientUserId: user.id },
-      order: { isRead: "ASC", createdAt: "DESC" },
+      order: { isRead: "ASC", createdAt: "DESC", id: "ASC" },
     })
     return visibleWorkflowNotifications(notifications, user, {
       usersRepository: this.usersRepository,
@@ -52,12 +52,11 @@ export class NotificationsService {
   }
 
   async getSummary(user: AuthenticatedUser) {
-    if (user.role === UserRole.Admin) {
-      await this.createPendingPurchaseReminders()
-    }
+    const admin = user.role === UserRole.Admin
+    if (admin) await this.createPendingPurchaseReminders()
 
-    const [items, counts] = await Promise.all([
-      this.findAll(user),
+    const [summaryItems, counts] = await Promise.all([
+      admin ? this.readAdminSummaryItems(user.id) : this.findAll(user).then(items => ({ items, unreadCounts: undefined })),
       getWorkflowCounts(user, {
         usersRepository: this.usersRepository,
         partRequestsRepository: this.partRequestsRepository,
@@ -65,7 +64,24 @@ export class NotificationsService {
         purchasesRepository: this.purchasesRepository,
       }),
     ])
-    return buildNotificationSummary(items, counts)
+    return buildNotificationSummary(summaryItems.items, counts, summaryItems.unreadCounts)
+  }
+
+  private async readAdminSummaryItems(userId: number) {
+    // Window counts and the limited page use the same PostgreSQL statement snapshot.
+    const { raw, entities } = await this.notificationsRepository.createQueryBuilder("notification")
+      .addSelect('COUNT(*) FILTER (WHERE notification."isRead" = false) OVER ()', "unread_total")
+      .addSelect('COUNT(*) FILTER (WHERE notification."isRead" = false AND notification."isActionable" = true) OVER ()', "unread_actionable")
+      .where({ recipientUserId: userId })
+      .orderBy("notification.isRead", "ASC")
+      .addOrderBy("notification.createdAt", "DESC")
+      .addOrderBy("notification.id", "ASC")
+      .limit(50)
+      .getRawAndEntities<{ unread_total: string; unread_actionable: string }>()
+    return {
+      items: entities,
+      unreadCounts: { total: Number(raw[0]?.unread_total ?? 0), actionable: Number(raw[0]?.unread_actionable ?? 0) },
+    }
   }
 
   async markRead(id: number, user: AuthenticatedUser) {

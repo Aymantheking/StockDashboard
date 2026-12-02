@@ -40,6 +40,22 @@ test('workspace PostgreSQL permissions, workflows, equipment, migration and conc
   const service = new WorkspaceService(source)
   const input = (employeeId,workspaceId,extra={}) => ({employeeId,workspaceId,mode:'FULL_ONSITE',startDate:'2026-11-09',endDate:null,...extra})
   const rejects = (fn,status) => assert.rejects(fn,e => e.getStatus?.() === status)
+  await t.test('employee listing batches identities and preserves Manager scope', async () => {
+   for (let index = 0; index < 8; index++) {
+    const outsider = await identity(`outside-${index}`, 'Collaborator')
+    await employee(outsider, otherManager.id)
+   }
+   const logQuery = source.logger.logQuery
+   let queries = 0
+   source.logger.logQuery = () => { queries++ }
+   try {
+    const visible = await service.employees(manager)
+    assert.deepEqual(visible.map(row => row.id), [managerEmployee.id, member.id, member2.id])
+    assert(queries <= 3, `Workspace employee listing issued ${queries} queries`)
+   } finally {
+    source.logger.logQuery = logQuery
+   }
+  })
   await t.test('Admin enables and assigns private offices, managers cannot self-assign or cross reporting lines', async () => {
    await rejects(service.assign(input(managerEmployee.id,'B.1'),admin),400)
    await m.query(`UPDATE office_workspaces SET assignable=true WHERE id='B.1'`)

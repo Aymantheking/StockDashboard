@@ -5,7 +5,7 @@ import { Modal } from "../../shared/components/Modal"
 import { WorkspaceProfile } from "../office/WorkspacePanel"
 import type { ApiFetch } from "../../shared/api/apiClient"
 import { useEffect, useState } from "react"
-import { Eye, Pencil, Trash2 } from "lucide-react"
+import { BriefcaseBusiness, Eye, Pencil, Trash2 } from "lucide-react"
 import { BulkActionBar as BulkToolbar } from "../../shared/components/BulkActionBar"
 import { ConfirmModal as BulkConfirmModal } from "../../shared/components/ConfirmModal"
 import { FilterPanel } from "../../shared/components/FilterPanel"
@@ -326,7 +326,14 @@ export function CollaboratorsPage({
                             />
                           )}
 
-                          {workspaceEmployeeIds.includes(collaborator.id) && <button type="button" className="rounded border px-2 py-1 text-sm" onClick={() => setWorkspaceEmployee(collaborator.id)}>Workspace &amp; Equipment</button>}
+                          {workspaceEmployeeIds.includes(collaborator.id) && (
+                            <IconButton
+                              icon={<BriefcaseBusiness className="h-4 w-4" />}
+                              label="View workspace and equipment"
+                              onClick={() => setWorkspaceEmployee(collaborator.id)}
+                              tone="blue"
+                            />
+                          )}
                           <IconButton
                             icon={<Eye className="h-4 w-4" />}
                             label="View rating history"

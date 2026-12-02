@@ -304,7 +304,7 @@ export function CollaboratorsPage({
                   {(canManageCollaborators ||
                     currentUser.role === "Inventory Manager") && (
                       <td className="py-3 px-2">
-                        <div className="flex w-36 flex-wrap items-center gap-2">
+                        <div className="flex w-max flex-nowrap items-center gap-2">
                           {canManageCollaborators && (
                             <IconButton
                               icon={<Pencil className="h-4 w-4" />}

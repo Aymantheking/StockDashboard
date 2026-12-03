@@ -84,3 +84,22 @@ development database. Never run them against production.
 The isolated seed rehearsal is complete. The requested commit may now be
 created with message `feat(workspace): enable manager self-assignment and demo
 employee hierarchy`; no push is authorized.
+
+## Local development population (2026-12-03)
+
+After read-only preflight (13 users, 5 profiles, zero ambiguous employee
+emails, zero proposed-email collisions), a custom-format backup was created
+outside the repository:
+
+`C:\Users\ayman\Desktop\stockdashboard-backups\stockdashboard-pre-task23-20261203-110347.dump`
+
+Size: 163,889 bytes. SHA-256:
+`49881CBFB9C6D36CE75A03464A4C7C7426121FECAAE89C9F76EA6221A23FE30A`.
+
+The authorized seed was then executed against the active Compose database and
+rerun idempotently. Final counts are 42 users (5 Admin, 9 Inventory Manager,
+25 Collaborator, 3 Viewer) and 34 employee profiles. The 29 generated accounts
+authenticated successfully, and `users.txt` is ignored by Git. The backend
+image was rebuilt successfully after one transient registry/npm failure; the
+backend, frontend and PostgreSQL containers are running, readiness returns
+`status=ready`, and the dashboard responds at `http://localhost/`.

@@ -64,8 +64,10 @@ export class WorkspaceService {
   private async canManage(m: EntityManager, u: AuthenticatedUser, e: Collaborator, lookup?: (employee: Collaborator) => User | undefined) {
     if (u.role === UserRole.Admin) return true
     const account = lookup ? lookup(e) : await this.account(m, e)
+    const self = emailKey(e.email) === emailKey(u.email)
+    if (u.role === UserRole.InventoryManager && self) return true
     return u.role === UserRole.InventoryManager && e.responsibleManagerId === u.id &&
-      emailKey(e.email) !== emailKey(u.email) && account?.role !== UserRole.InventoryManager && account?.role !== UserRole.Admin
+      !self && account?.role !== UserRole.InventoryManager && account?.role !== UserRole.Admin
   }
   private async visible(m: EntityManager, u: AuthenticatedUser, e: Collaborator, lookup?: (employee: Collaborator) => User | undefined) {
     return await this.owns(m, u, e) || await this.canManage(m, u, e, lookup)

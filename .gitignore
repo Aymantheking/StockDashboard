@@ -5,6 +5,9 @@
 !.env.*.example
 !*.env.example
 
+# Locally generated demo credentials; never track plaintext passwords.
+users.txt
+
 # Dependencies, builds, caches and coverage.
 node_modules/
 dist/

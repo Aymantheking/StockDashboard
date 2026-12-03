@@ -697,3 +697,14 @@ startup, smoke checks, external TLS and rollback. The
 backup, checksum verification and isolated restore. See the
 [Phase 5 report](docs/audit/PHASE_5_PRODUCTION_READINESS_REPORT.md) for
 validation evidence and production administrator prerequisites.
+
+## Task 23 workspace permissions
+
+Workspace identity is resolved by normalized email with ambiguity rejection. A
+Manager may manage assigned collaborators and may directly assign an eligible
+workstation to their own linked employee profile; this operation still uses the
+existing advisory lock, recurrence validation and transaction boundaries. Admins
+may assign any eligible employee, including Admins and Managers. Meeting-room
+and inventory approval policies are unchanged. The fictional demo dataset is
+created only by the explicit `npm run demo:seed` command; generated credentials
+are written to the ignored local `users.txt` file.

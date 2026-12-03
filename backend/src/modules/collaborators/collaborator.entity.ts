@@ -1,8 +1,11 @@
+import { User } from "../users/user.entity"
 import {
   Column,
   CreateDateColumn,
   Entity,
   OneToMany,
+  ManyToOne,
+  JoinColumn,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from "typeorm"
@@ -18,6 +21,10 @@ export class Collaborator {
 
   @Column({ type: "int", nullable: true })
   responsibleManagerId: number | null
+
+  @ManyToOne(() => User, { nullable: true, onDelete: "SET NULL" })
+  @JoinColumn({ name: "responsibleManagerId", foreignKeyConstraintName: "collaborators_responsible_manager_fk" })
+  responsibleManager?: User | null
 
   @Column()
   name: string

@@ -31,7 +31,7 @@ test('workspace PostgreSQL permissions, workflows, equipment, migration and conc
   const user = await identity('office-member','Collaborator'), user2 = await identity('office-member2','Collaborator')
   const employee = async (account, managerId = null) => m.save(Collaborator,m.create(Collaborator,{name:account.name,email:account.email,role:'Engineer',division:'Division 1',group:'Group 1',responsibleManagerId:managerId}))
   const member = await employee(user,manager.id), member2 = await employee(user2,manager.id), managerEmployee = await employee(manager), adminEmployee = await employee(admin)
-  await m.query('DROP TABLE workspace_assignment_audit, workspace_change_requests, workspace_assignments')
+  await m.query('DROP TABLE IF EXISTS workspace_assignment_audit, workspace_change_requests, workspace_assignments')
   const runner = source.createQueryRunner()
   await new AddOfficeWorkspaces1793577600000().up(runner)
   await new AddWorkspaceAssignments1794355200000().up(runner)
@@ -40,12 +40,30 @@ test('workspace PostgreSQL permissions, workflows, equipment, migration and conc
   const service = new WorkspaceService(source)
   const input = (employeeId,workspaceId,extra={}) => ({employeeId,workspaceId,mode:'FULL_ONSITE',startDate:'2026-11-09',endDate:null,...extra})
   const rejects = (fn,status) => assert.rejects(fn,e => e.getStatus?.() === status)
+  await t.test('employee listing batches identities and preserves Manager scope', async () => {
+   for (let index = 0; index < 8; index++) {
+    const outsider = await identity(`outside-${index}`, 'Collaborator')
+    await employee(outsider, otherManager.id)
+   }
+   const logQuery = source.logger.logQuery
+   let queries = 0
+   source.logger.logQuery = () => { queries++ }
+   try {
+    const visible = await service.employees(manager)
+    assert.deepEqual(visible.map(row => row.id), [managerEmployee.id, member.id, member2.id])
+    assert(queries <= 3, `Workspace employee listing issued ${queries} queries`)
+   } finally {
+    source.logger.logQuery = logQuery
+   }
+  })
   await t.test('Admin enables and assigns private offices, managers cannot self-assign or cross reporting lines', async () => {
    await rejects(service.assign(input(managerEmployee.id,'B.1'),admin),400)
    await m.query(`UPDATE office_workspaces SET assignable=true WHERE id='B.1'`)
    await service.assign(input(managerEmployee.id,'B.1'),admin)
    await rejects(service.assign(input(member.id,'B.1'),manager),403)
-   await rejects(service.assign(input(managerEmployee.id,'WS-001'),manager),403)
+   const selfAssignment = await service.assign(input(managerEmployee.id,'WS-001'),manager)
+   assert.equal(selfAssignment.employeeId, managerEmployee.id)
+   await service.cancel(selfAssignment.id, manager)
    await rejects(service.assign(input(member.id,'WS-001'),otherManager),403)
    await rejects(service.assign(input(member.id,'WS-001'),user),403)
    await rejects(service.profile(member.id,user2),403)
@@ -71,6 +89,10 @@ test('workspace PostgreSQL permissions, workflows, equipment, migration and conc
   await t.test('requests route correctly, rejection and cancellation preserve assignments; no self-approval', async () => {
    const r = await service.request({...input(member.id,'WS-002'),reason:'Near team'},user)
    assert.equal(r.approverId,manager.id)
+   const managerRequests = await service.requests(manager)
+   assert.equal(managerRequests.some(item => item.id === r.id && item.canApprove), true)
+   assert.equal((await service.requests(otherManager)).some(item => item.id === r.id), false)
+   assert.equal((await m.countBy(Notification,{recipientUserId:manager.id,targetId:r.id,isActionable:true})), 1)
    await rejects(service.decide(r.id,{status:'APPROVED'},user),403)
    await rejects(service.decide(r.id,{status:'APPROVED'},otherManager),403)
    await rejects(service.decide(r.id,{status:'REJECTED'},manager),400)

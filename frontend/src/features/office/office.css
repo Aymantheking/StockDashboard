@@ -89,11 +89,9 @@
 .office-attendance .onsite { background: #ddf7ef; color: #245d4b; }
 .office-profile h3, .office-profile h4 { margin-top: 18px; }
 .office-profile details { margin-top: 18px; }
-.office-form-grid, .office-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 18px; }
+.office-form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 18px; }
 .office-assignment-form fieldset { border: 0; min-width: 0; }
-.office-assignment-form h2, .office-assignment-list h2, .office-profile h2 { font-size: 20px; font-weight: 650; margin-bottom: 12px; }
-.office-assignment-list { display: grid; gap: 14px; }
-.office-filters { background: var(--background); padding: 16px; border-radius: 10px; }
+.office-assignment-form h2, .office-profile h2 { font-size: 20px; font-weight: 650; margin-bottom: 12px; }
 .office-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .office-actions button { border: 1px solid var(--border); border-radius: 7px; padding: 9px 12px; font-size: 12px; }
 .office-actions button:disabled { opacity: .5; cursor: not-allowed; }
@@ -104,8 +102,8 @@
 .office-map-toolbar { flex-wrap: wrap; }
 .office-map-toolbar label { font-size: 12px; }
 .office-map-toolbar input[type="date"] { border: 1px solid var(--border); padding: 8px; border-radius: 6px; }
-@media (max-width: 800px) { .office-form-grid, .office-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 500px) { .office-form-grid, .office-filters { grid-template-columns: minmax(0, 1fr); } .office-attendance { grid-template-columns: repeat(7, 95px); } }
+@media (max-width: 800px) { .office-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 500px) { .office-form-grid { grid-template-columns: minmax(0, 1fr); } .office-attendance { grid-template-columns: repeat(7, 95px); } }
 .meeting-room-cards { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 14px; }
 .meeting-room-card { display: grid; gap: 8px; text-align: left; padding: 20px !important; background: white; border: 1px solid var(--border); border-radius: 12px; }
 .meeting-room-card strong { font-size: 20px; color: var(--primary-dark); }

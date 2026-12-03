@@ -1,4 +1,5 @@
-import { useState, type Dispatch, type FormEvent, type SetStateAction } from "react"
+import { divisions, collaboratorGroups } from "../../shared/types/organization"
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react"
 import { getAuthEndpoint } from "./authApi"
 import type { AuthResponse } from "./authTypes"
 import type { CollaboratorGroup, Division } from "../../shared/types/organization"
@@ -6,8 +7,6 @@ import Logo from "../../assets/Logo.png"
 import loginBackground from "../../assets/Background.jpg"
 import signupBackground from "../../assets/Background2.jpg"
 
-const divisions: Division[] = ["Division 1", "Division 2", "Division 3", "Division 4", "Admin"]
-const collaboratorGroups: CollaboratorGroup[] = ["Group 1", "Group 2", "Group 3", "Group 4"]
 const registrationEmailDomain = "@scalian.com"
 export function LoginPage({
   authError,
@@ -18,9 +17,11 @@ export function LoginPage({
   onLogin: (authResponse: AuthResponse) => void
   setAuthError: Dispatch<SetStateAction<string>>
 }) {
+  const requestRef = useRef<AbortController | null>(null)
+  useEffect(() => () => { requestRef.current?.abort(); requestRef.current = null }, [])
   const [mode, setMode] = useState<"login" | "signup">("login")
-  const [email, setEmail] = useState("admin@stockdashboard.local")
-  const [password, setPassword] = useState("admin123")
+  const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
   const [name, setName] = useState("")
   const [division, setDivision] = useState<Division>("Division 1")
@@ -33,6 +34,9 @@ export function LoginPage({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (requestRef.current) return
+    const controller = new AbortController()
+    requestRef.current = controller
 
     try {
       setIsSubmitting(true)
@@ -53,6 +57,7 @@ export function LoginPage({
         getAuthEndpoint(mode === "login" ? "login" : "register"),
         {
           method: "POST",
+          signal: controller.signal,
           headers: {
             "Content-Type": "application/json",
           },
@@ -69,6 +74,7 @@ export function LoginPage({
       }
 
       const authResponse = (await response.json()) as AuthResponse
+      if (controller.signal.aborted || requestRef.current !== controller) return
       if (!authResponse.accessToken) {
         setAuthError(
           authResponse.message ||
@@ -80,6 +86,7 @@ export function LoginPage({
 
       onLogin(authResponse)
     } catch (error) {
+      if (controller.signal.aborted || requestRef.current !== controller) return
       if ((error as Error).message === "signup-email") {
         setAuthError("Please use your corporate email address")
       } else if ((error as Error).message === "signup-password") {
@@ -92,7 +99,10 @@ export function LoginPage({
         )
       }
     } finally {
-      setIsSubmitting(false)
+      if (requestRef.current === controller) {
+        requestRef.current = null
+        setIsSubmitting(false)
+      }
     }
   }
 

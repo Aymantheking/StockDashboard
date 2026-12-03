@@ -14,7 +14,6 @@ import type { Workspace } from "./officeTypes"
 import { announceOfficeChange, officeCall, useOfficeFetch, useOfficeRevision } from "./officeApi"
 import { hasLinkedWorkspaceProfile } from "./workspaceView"
 import type { Assignment, Employee, Profile, WorkspaceRequest } from "./workspaceView"
-export { officeCall } from "./officeApi"
 export type { Assignment } from "./workspaceView"
 
 type Navigation = (page: string) => void
@@ -33,9 +32,8 @@ export function WorkspaceProfile({ apiFetch, employeeId, onNavigate, currentUser
   const api = useOfficeFetch(apiFetch), revision = useOfficeRevision()
   useEffect(() => {
     let active = true
-    setError("")
     officeCall(api.current, employeeId ? `employees/${employeeId}/profile` : "profile")
-      .then(p => { if (active) setProfile(p) }).catch(e => { if (active) { setError(e.message); setProfile(null) } })
+      .then(p => { if (active) { setProfile(p); setError("") } }).catch(e => { if (active) { setError(e.message); setProfile(null) } })
     return () => { active = false }
   }, [api, employeeId, revision])
   return <section className="office-profile">
@@ -71,7 +69,11 @@ function requestPeriod(r:WorkspaceRequest){return `${r.startDate} – ${r.endDat
 function requestDate(value:string){return new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Casablanca',dateStyle:'medium'}).format(new Date(value))}
 export function WorkspaceRequestDetails({request,apiFetch}:{request:WorkspaceRequest;apiFetch:ApiFetch}){
   const api=useOfficeFetch(apiFetch),[days,setDays]=useState<{date:string;office:boolean}[]>([]),[error,setError]=useState('')
-  useEffect(()=>{let active=true;setDays([]);setError('');const {mode,startDate,endDate,referenceMonday,officeWeek}=request;officeCall(api.current,'preview',{mode,startDate,endDate,referenceMonday,officeWeek}).then(d=>{if(active)setDays(d)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[api,request.id])
+  const {id,mode,startDate,endDate,referenceMonday,officeWeek}=request
+  const scheduleKey = JSON.stringify([id,mode,startDate,endDate,referenceMonday,officeWeek])
+  const [previousSchedule,setPreviousSchedule] = useState(scheduleKey)
+  if (previousSchedule !== scheduleKey) { setPreviousSchedule(scheduleKey); setDays([]); setError('') }
+  useEffect(()=>{let active=true;officeCall(api.current,'preview',{mode,startDate,endDate,referenceMonday,officeWeek}).then(d=>{if(active)setDays(d)}).catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[api,id,mode,startDate,endDate,referenceMonday,officeWeek])
   return <div className="office-request-detail"><div className="office-section-header"><div><h3>{request.employeeName}</h3><p>{request.approverName} · Approver</p></div><RequestStatus status={request.status}/></div>
     <dl className="office-detail-grid"><div><dt>Current workspace</dt><dd>{request.currentAssignment?.workspaceId || 'Unassigned'}</dd></div><div><dt>Requested workspace</dt><dd>{request.workspaceId}</dd></div><div><dt>Working mode</dt><dd>{request.mode==='HYBRID'?'Hybrid':'Full Présentiel'}</dd></div><div><dt>Effective period</dt><dd>{requestPeriod(request)}</dd></div></dl>
     <section><h4>Reason</h4><p>{request.reason}</p></section>
@@ -85,9 +87,10 @@ export function WorkspacePanel({page,apiFetch,currentUser,workspaces,selectedWor
   const api=useOfficeFetch(apiFetch),revision=useOfficeRevision(),management=page==='Workstation Assignments',requestPage=page==='Workspace Requests'
   const canManage=['Admin','Inventory Manager'].includes(currentUser.role),admin=currentUser.role==='Admin'
   const [employees,setEmployees]=useState<Employee[]>([]),[requests,setRequests]=useState<WorkspaceRequest[]>([]),[employeeId,setEmployee]=useState(initialAssignment?String(initialAssignment.employeeId):'')
-  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[selected,setSelected]=useState<number|null>(null)
+  const [loadedRevision,setLoadedRevision]=useState(-1),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[selected,setSelected]=useState<number|null>(null)
   const [decision,setDecision]=useState<{request:WorkspaceRequest;status:'APPROVED'|'REJECTED'|'CANCELLED'}|null>(null)
-  useEffect(()=>{let active=true;setLoading(true);setError('');Promise.all([officeCall(api.current,'employees'),requestPage?officeCall(api.current,'requests'):[]]).then(([e,r])=>{if(active){setEmployees(e);setRequests(r)}}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[api,requestPage,revision])
+  const loading = loadedRevision !== revision
+  useEffect(()=>{let active=true;Promise.all([officeCall(api.current,'employees'),requestPage?officeCall(api.current,'requests'):[]]).then(([e,r])=>{if(active){setEmployees(e);setRequests(r);setError('')}}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoadedRevision(revision)});return()=>{active=false}},[api,requestPage,revision])
   const linked=hasLinkedWorkspaceProfile(employees,currentUser.email),selectedRequest=requests.find(r=>r.id===selected)
   const eligible=workspaces.filter(w=>!management||admin||w.kind==='workstation')
   function saved(){setNotice(management?'Workspace assignment saved.':'Request submitted for approval.');onSaved?.()}

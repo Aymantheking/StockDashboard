@@ -1,3 +1,5 @@
+import { LegacyBodyValidationPipe } from "../../common/legacy-body-validation"
+import { UsePipes } from "@nestjs/common"
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put, Req } from "@nestjs/common"
 import { AuthenticatedRequest } from "../../common/authenticated-request"
 import { inventoryDivisions } from "../../common/division-access"
@@ -10,6 +12,7 @@ import { Part } from "./part.entity"
 import { PartsService } from "./parts.service"
 
 @UseGuards(JwtAuthGuard, RolesGuard)
+@UsePipes(new LegacyBodyValidationPipe())
 @Controller("parts")
 export class PartsController {
   constructor(private readonly partsService: PartsService) {}

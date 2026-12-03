@@ -1,6 +1,6 @@
 import { Column, Entity, PrimaryColumn } from "typeorm"
 
-@Entity("office_workspaces")
+@Entity({ name: "office_workspaces", synchronize: false })
 export class OfficeWorkspace {
   @PrimaryColumn({ type: "varchar", length: 16 })
   id: string

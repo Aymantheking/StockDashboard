@@ -1,5 +1,6 @@
 import {
   Column,
+  Index,
   CreateDateColumn,
   Entity,
   PrimaryGeneratedColumn,
@@ -8,7 +9,7 @@ import {
 import {
   CollaboratorGroup,
   Division,
-} from "../collaborators/collaborator.entity"
+} from "../../common/organization"
 
 export enum UserRole {
   Admin = "Admin",
@@ -24,6 +25,7 @@ export enum EmailVerificationStatus {
 }
 
 @Entity("users")
+@Index("UQ_users_normalized_email", { synchronize: false })
 export class User {
   @PrimaryGeneratedColumn()
   id: number

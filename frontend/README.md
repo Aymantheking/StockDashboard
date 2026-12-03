@@ -1,73 +1,56 @@
-# React + TypeScript + Vite
+# Scalian StockDashboard frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React and TypeScript UI for Inventory and Office Management, built with Vite.
+Styling uses Tailwind CSS through `@tailwindcss/postcss`, shared Scalian CSS
+variables and existing shared controls. Charts use Recharts; PDF reports use
+jsPDF/jspdf-autotable and formatted XLSX exports use `xlsx-js-style`.
 
-Currently, two official plugins are available:
+## Commands
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+From the repository root:
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```powershell
+npm.cmd ci --prefix frontend
+npm.cmd run dev --prefix frontend
+npm.cmd test --prefix frontend
+npm.cmd run build --prefix frontend
+npm.cmd run lint --prefix frontend
+npm.cmd run preview --prefix frontend
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+Build runs `tsc -b` and Vite. Preview serves the built UI without starting the
+NestJS API. Tests use Node's test runner and Vite server rendering. Existing lint
+failures are documented in the audit/cleanup report; no rules are disabled.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Configuration and organization
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-```
+Copy `.env.example` to `.env` and configure `VITE_API_URL`, including `/api`.
+This browser-facing URL is baked into builds; Docker accepts it as a build
+argument. Keep real environment files local.
+
+- `src/main.tsx` and `src/app/`: boot, session/data orchestration, navigation/layout.
+- `src/features/`: authentication, dashboard, inventory, collaborators,
+  requests/reservations, purchases, suppliers, analytics, settings, notifications
+  and Office Management.
+- `src/services/api/`: active Axios services and interceptor setup.
+- `src/shared/api/`: endpoint constants and shared `ApiFetch` type.
+- `src/shared/components`, `hooks`, `types`, `utils`: reusable controls,
+  filtering/selection/pagination, domain types, date/permission/report helpers.
+- `src/assets/`: active login/header/PDF branding; `public/favicon.svg` is linked
+  by HTML. Other public images are retained for possible external consumers.
+
+Axios services and authenticated Fetch remain separate, with a shared per-session
+cancellation/expiry boundary. Logout clears credentials and unmounts user-scoped
+data; it does not revoke issued server tokens. Backend
+guards enforce access independently of frontend role visibility. Office retains
+the map, assignments, hybrid schedules, workspace requests, meeting calendars
+and employee Workspace & Equipment integration.
+
+Purchase and return reports provide PDF/XLSX; analytics provides PDF. No separate
+inventory or analytics XLSX action has been added. Active logos, formatting,
+styles and filenames are preserved.
+
+See the [root runbook](../README.md), [architecture](../PROJECT_ARCHITECTURE.md)
+and [Office design](../docs/office/SCALIAN_OFFICE_DESIGN.md).
+
+See [authentication setup and token lifetime](../docs/auth/SECURE_AUTH_SETUP.md).

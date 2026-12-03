@@ -1,4 +1,4 @@
-# StockDashboard Project Architecture
+# Scalian Inventory and Office Management Architecture
 
 ## 1. Project Overview
 
@@ -32,7 +32,7 @@ requests, purchases, notifications, analytics, and report generation.
 - Lucide React icons
 - Recharts for charts
 - jsPDF and jspdf-autotable for PDF reports
-- SheetJS (`xlsx` and `xlsx-js-style`) for XLSX exports
+- `xlsx-js-style` for formatted XLSX exports
 
 ### Backend
 
@@ -42,7 +42,7 @@ requests, purchases, notifications, analytics, and report generation.
 - PostgreSQL
 - JWT authentication with an eight-hour token lifetime
 - bcryptjs password hashing
-- Class Validator and Class Transformer
+- Explicit service/DTO validation; class-validator/class-transformer are not installed
 
 ## 3. High-Level Architecture
 
@@ -99,21 +99,27 @@ frontend/src/
     analytics/
     settings/
     notifications/
+    office/
 ```
 
 ### `app/`
 
 `app/App.tsx` is the small application entry component. `routes.tsx` owns the
 role-aware page list. `layout/` contains the fixed header, collapsible sidebar,
-and application shell. `StockDashboardApp.tsx` is the compatibility
-orchestration container for global state and the remaining workflow composition;
-feature logic can be moved from it incrementally without changing APIs or
-behavior.
+and application shell. `StockDashboardApp.tsx` owns the authenticated session,
+role-gated startup, page composition and cross-feature refresh coordination.
+It also owns the shared request and analytics snapshots. Session-scoped hooks
+own navigation and notification highlighting (`useAppNavigation`), notification
+data and commands (`useNotificationSummary`), parts, reservations and employee
+data (`useStockData`), purchases and suppliers (`useProcurementData`), and
+server settings and users (`useSettingsData`). Each hook is mounted inside the
+authenticated application instance and uses its existing session transport.
 
 ### `shared/`
 
-- `api/`: API base URL, endpoint constants, and the authenticated client
-  factory. `VITE_API_BASE_URL` can override the local backend URL.
+- `api/`: endpoint constants and the shared `ApiFetch` type. `VITE_API_URL`
+  overrides the browser API base. Active Axios services live in `services/api/`;
+  other workflows use the root authenticated Fetch wrapper.
 - `components/`: reusable controls including modal shells, confirmations,
   pagination, icon buttons, table text truncation, selection cells, bulk action
   bars, priority badges, status badges, filters, and report download choices.
@@ -125,21 +131,37 @@ behavior.
 ### `features/`
 
 - `auth`: login/signup UI, auth endpoint helper, and authenticated-user types.
-- `dashboard`: statistic cards and quick analytics presentation components.
-- `inventory`: part listing, stock controls, purchase-from-inventory actions,
-  and inventory API boundary.
-- `requests`: part requests, missing-item requests, approval/rejection,
-  details, and return reports.
-- `reservations`: reservation creation, borrowing, return declaration, and
-  return confirmation.
-- `purchases`: purchase types, priority/status workflow, procurement details,
-  reports, and purchase API boundary.
-- `collaborators`: collaborator administration, ratings, and rating history.
+- `dashboard`: statistic cards and dashboard analytics presentation.
+- `inventory`: part listing, filters, stock controls and mutation coordination
+  in `InventoryPage`. Feature dialogs own edit, detail, purchase and request
+  form state. `inventoryWorkflow.ts` holds inventory defaults, status and error
+  interpretation.
+- `requests`: the manager queue (`RequestsPage`) and personal queue
+  (`MyRequestsPage`) own their filters and workflow commands. Feature dialogs
+  own missing-item, decisions, detail and return input. `requestWorkflow.ts`
+  contains shared request selectors and action labels.
+- `reservations`: reservation/borrowing orchestration and its edit dialog.
+  It uses the request feature's return and detail dialogs where the
+  interaction is equivalent.
+- `purchases`: procurement filters, decisions and receipt orchestration in
+  `PurchasesPage`, supplier and price inputs in `PurchaseModal`, and list export
+  formatting in `exportPurchaseList.ts`.
+- `collaborators`: collaborator administration and Office profile integration,
+  with distinct employee edit and rating history dialogs.
 - `suppliers`: supplier CRUD and supplier selection for purchases.
-- `analytics`: analytics API boundary, charts, tables, and downloadable report.
-- `settings`: low-stock threshold, manager assignments, and user verification.
-- `notifications`: notification types, dropdown UI, and notification API
-  boundary.
+- `analytics`: charts and tables in `AnalyticsPage`; PDF preparation and
+  download in `downloadAnalyticsPdf.ts`.
+- `settings`: manager assignments and user verification in `SettingsPage`;
+  configuration drafts and saves in `useSettingsDraft`; category and location
+  editors in `SettingsListSection`. Saved state is reloaded from the server.
+- `notifications`: notification types and dropdown UI composed by the root.
+- `office`: interactive map, assignments, full on-site/hybrid schedules,
+  workspace requests, meeting-room reservations and employee profile integration.
+
+Inventory date limits use a UTC calendar day. Request records retain
+calendar-only contract dates and timestamp presentation uses browser-local
+formatting. Office resolves the business day in Africa/Casablanca and performs
+date-only recurrence arithmetic separately from meeting times.
 
 Important reusable components include:
 
@@ -156,7 +178,9 @@ Important reusable components include:
 ## 5. Backend Architecture
 
 The backend follows NestJS modules. Controllers define HTTP contracts, services
-contain business rules, and TypeORM repositories persist entities.
+coordinate authorization, workflows and transactions, and TypeORM repositories
+persist entities. Feature-local functions validate input, calculate results or
+perform a specific operation using repositories supplied by the service.
 
 ### AuthModule
 
@@ -181,6 +205,9 @@ Lists users, assigns roles/divisions, and handles account verification.
 ### PartsModule
 
 Owns inventory parts and enforces inventory modification permissions.
+The shared `legacy-stock-fields.ts` operation keeps legacy quantity and status
+fields synchronized for request approvals and returns, procurement receipts,
+and direct reservations.
 
 - `GET /parts`, `GET /parts/:id`
 - `POST /parts`
@@ -192,6 +219,12 @@ Owns inventory parts and enforces inventory modification permissions.
 
 Owns collaborator part requests, approval/rejection, return declarations, return
 confirmation, and damage processing.
+
+`RequestsService` retains identity resolution, division checks, transitions and
+transaction ownership. `request-validation.ts` owns request dates and return
+quantity rules, `request-stock.ts` owns held-stock release and bucket totals, and
+`request-return-rating.ts` reads rating settings and writes the rating/history
+through transaction-scoped dependencies from the service.
 
 - `GET /requests`, `GET /requests/my`, `POST /requests`
 - `PUT /requests/:id/approve`, `/reject`
@@ -222,7 +255,11 @@ Provides direct reservation CRUD and stock transitions.
 ### PurchasesModule
 
 Owns purchase requests, approval and procurement transitions, receive
-validation, inventory updates, cancellation, deletion, and reminders.
+validation, inventory updates, cancellation and deletion. `purchase-policy.ts`
+owns purchase input, edit authorization, source protection and status checks.
+`purchase-receipt.ts` resolves and credits stock through the repository supplied
+by `PurchasesService`. The service retains the receipt transaction, purchase
+status and notification order. The notification module handles reminders.
 
 - `GET /purchases`, `GET /purchases/:id`
 - `POST /purchases`, `PUT /purchases/:id`
@@ -249,6 +286,10 @@ Owns supplier contact and status data through CRUD endpoints under `/suppliers`.
 
 Provides `GET /analytics/summary`, including inventory, request, collaborator,
 division/group, and purchase financial analytics.
+The service loads and scopes the existing records. `operational-analytics.ts`
+prepares the inventory totals and assembles the operational summary.
+`financial-analytics.ts` selects the server-local reporting period after the
+initial totals and before operational grouping, preserving the original order.
 
 - Entities read: `Part`, `Collaborator`, `PartRequest`, `Purchase`
 
@@ -263,12 +304,37 @@ Provides application settings and the configurable low-stock threshold.
 ### NotificationsModule
 
 Stores workflow notifications, returns the current user's summary, and handles
-read/delete operations.
+read/delete operations. `notification-workflow-summary.ts` owns current
+workflow visibility, counts and response formatting. `purchase-reminders.ts`
+owns the pending-purchase eligibility window and reminder iteration. The
+service resolves recipients, constructs rows through `notification-input.ts`
+and supplies the reminder operation with the locked purchase repository and
+notification writer. For Admin summaries, reminder writes and timestamp updates
+complete together before summary reads begin.
 
 - `GET /notifications`, `GET /notifications/summary`
 - `PUT /notifications/:id/read`, `PUT /notifications/read-all`
 - `DELETE /notifications/:id`, `DELETE /notifications/clear-read`
 - Entities: `Notification`, `NotificationSeen`
+
+### Office and Meeting Rooms
+
+Workspace scheduling uses the existing recurrence and DTO modules. The workspace
+service retains assignment writes, routing, authorization and its workstation
+advisory lock. `meeting-availability.ts` owns room eligibility and half-open
+block/conflict queries. The meeting service supplies the read or transaction
+manager and retains room lock acquisition, protected re-reads, decision routing,
+audit and notification writes.
+
+### Transaction ownership
+
+Inventory, request, reservation, procurement and reminder writes still use
+`inventoryTransaction` and PostgreSQL advisory lock `(73424, 2)`. The lock is
+acquired before protected mutable reads. The scoped services and extracted
+operations await stock, rating, audit and notification writes on the same
+transaction connection where those effects belong to the workflow. Workspace
+writes use `(73421, 2)`; meeting writes use sorted per-room locks in namespace
+`73423`. The modules retain their distinct authorization and scheduling rules.
 
 ## 6. Database Design
 
@@ -330,8 +396,9 @@ read state, actionable state, and timestamps.
 
 ### NotificationSeen
 
-Stores `userId`, a unique `notificationKey`, and `createdAt`. It prevents
-generated summary notifications and reminders from repeatedly appearing.
+Stores `userId`, a unique `notificationKey`, and `createdAt`. This legacy entity
+remains registered; current notification code does not query its repository.
+Pending purchase reminders use `lastReminderAt` on purchases.
 
 ### RatingHistory
 
@@ -353,8 +420,9 @@ Stores collaborator, previous rating, new rating, reason, actor, and timestamp.
   settings, deletion, analytics, and reports.
 - **Inventory Manager**: inventory visibility, purchase-request creation,
   collaborator and supplier visibility, request handling for managed work,
-  reservations and returns. Managers cannot directly edit/delete stock identity
-  or approve/order purchases.
+  reservations and returns. Managers can manage inventory owned by their managed
+  division under the service policy, but cannot modify shared/other-division
+  inventory or approve/order purchases.
 - **Collaborator**: inventory visibility, part and missing-item requests, own
   request history, and return declarations.
 - **Viewer**: read-only access to explicitly exposed pages.
@@ -441,7 +509,8 @@ Workflow services generate actionable notifications for the responsible
 managers/admins and informational notifications for collaborators/requesters.
 Notifications include navigation targets so the frontend can open and highlight
 the related row. Users can mark one/all as read and delete one/all read items.
-`NotificationSeen` suppresses duplicate generated reminders.
+`NotificationSeen` remains registered legacy ORM metadata; the active reminder
+flow uses purchase `lastReminderAt`, not that repository.
 
 ## 9. Analytics and Reporting
 
@@ -464,8 +533,11 @@ Purchase-table exports respect active filters.
 
 ## 10. Security
 
-- Passwords are hashed with bcryptjs and never stored as plaintext.
-- Login issues signed JWT access tokens.
+- Stored user password hashes use bcryptjs. Startup no longer seeds/rewrites
+  accounts; an explicit empty-installation Admin command hashes operator-supplied
+  credentials. Previously seeded accounts need manual credential review.
+- Login issues HS256 JWT access tokens using a centrally validated explicit
+  secret and the existing eight-hour expiry; no fallback secret is supplied.
 - Protected controllers use JWT and role guards.
 - Services enforce ownership, role, status-transition, and stock rules.
 - Frontend permission checks improve UX but do not replace backend enforcement.
@@ -489,26 +561,150 @@ Implemented:
 - Persistent notifications and reminders
 - Operational and financial analytics
 - PDF and XLSX reporting
-- Low-stock and manager-assignment settings
+- Low-stock, rating rules, categories/locations and user role/division settings
+- Office Map (80 workstations, seven offices, three meeting rooms)
+- Full on-site and alternating-week hybrid workspace assignments/history
+- Workspace requests with explicit responsible-Manager/Admin approval
+- Meeting-room requests, half-hour calendars, maintenance blocks and audit
+- Employee Workspace & Equipment integration
 - Fixed/collapsible navigation and bulk table actions
 
-The frontend now has a small application entry, extracted layout, shared API and
-utility layers, shared table/modal controls, authentication and notification
-features, and analytics/dashboard presentation components. The compatibility
-orchestrator preserves the existing workflows while the remaining large page
-implementations can continue moving feature-by-feature.
+The frontend has an application entry, a session-scoped composition layer and
+feature-owned pages, forms and reports. The application hooks and request page
+extraction described in section 4 are implemented. The backend suite covers
+migration compatibility, identity, authorization, transaction rollback and
+concurrency against isolated PostgreSQL. The frontend suite and browser harnesses
+cover session isolation, representative workflows, Office rendering and exports.
+
+The Phase 3C service boundaries described in section 5 are implemented. Analytics
+still performs the existing repository reads before in-memory aggregation.
+Notification summaries still scope and count before limiting the returned items,
+and Admin summaries still trigger reminders. Office read enrichment retains its
+existing per-record queries. Query plans, pagination, reminder scheduling and
+throughput measurement remain performance work.
+
+Development and production Compose builds and runtime behavior have been verified
+in isolated projects with synthetic accounts and separate database volumes.
+Production configuration includes explicit secrets, CORS and proxy trust,
+rate limits, request limits and compatible browser security headers. External
+TLS and production deployment require environment-specific verification.
 
 ## 12. Next Steps / Deployment
 
-1. Complete the final feature-page extraction from the compatibility
-   orchestrator and add component-level tests.
-2. Add backend unit/integration tests for stock and workflow invariants.
-3. Add frontend workflow tests for role-specific actions.
-4. Dockerize the React frontend, NestJS backend, and PostgreSQL database.
-5. Move API URL, database credentials, JWT secret, and runtime options to
-   environment-specific configuration.
-6. Build optimized production assets and configure reverse proxy/TLS.
-7. Add CI/CD for linting, builds, tests, migrations, and image publishing.
-8. Add database backup, monitoring, audit logging, and retention policies.
-9. Prepare company Software Center packaging and managed desktop deployment
+1. Configure and validate the external production reverse proxy and TLS for the
+   intended deployment environment.
+2. Review the GitHub Actions quality-gate results for the approved revision.
+3. Review existing duplicate employee identities before proposing a separately
+   authorized remediation.
+4. Apply the company backup, monitoring, logging and retention policies using
+   the rehearsed procedures.
+5. Prepare company Software Center packaging and managed desktop deployment
    after the web production process is stable.
+
+
+## 13. Office Management and operational reference
+
+Office inventory consists of 80 workstations, seven private offices and three
+meeting rooms. Full on-site and alternating-week hybrid schedules use existing
+backend recurrence/conflict checks. Workspace requests use explicit employee
+reporting links: Collaborator requests route to the responsible Manager, Manager
+requests to Admin, with fallback routing and self-approval checks enforced by the
+backend. Private-office direct assignment is Admin-only. Employee profiles retain
+workspace history, attendance and borrowed equipment relationships.
+
+Meeting requests use 30-minute intervals within 06:00-20:00 Africa/Casablanca and
+any narrower room hours. Pending proposals do not reserve a room. Approved
+conflicts, maintenance, permissions, capacity and Casablanca offset handling are
+validated server-side. Workspace and meeting writes use their existing
+advisory-lock and transaction boundaries. Phase 2B introduced the frozen legacy
+baseline, forward repairs, and transaction protections for stock workflows.
+
+The [root README](README.md) documents installation, development, build/test and
+Docker commands plus environment variables. Frontend build includes TypeScript
+checks. Backend integration tests create disposable fixture databases and
+require an isolated PostgreSQL connection. Backend unused-symbol checks run
+through TypeScript. Phase 5 clears the frontend lint baseline. Browser runs
+write generated evidence to ignored paths and preserve
+the tracked Office references.
+
+Startup runs migrations and non-auth compatibility initialization. Phase 2B
+provides a frozen legacy baseline and forward workspace repair; synchronization
+defaults off and is disabled in production. Workspace/meeting tables are owned by
+migrations. Stock/procurement/rating writes use a shared transaction advisory lock
+and transaction-scoped repositories, including related notification rows. See the
+[database runbook](docs/database/PHASE_2B_MIGRATIONS.md). Phase 2A removes automatic user seeding and user field rewrites,
+requires explicit JWT configuration and fixes session logout/cancellation.
+Existing accounts/roles/passwords are preserved. The explicit admin:init command
+refuses installations containing any users and does not run schema changes.
+See [secure setup](docs/auth/SECURE_AUTH_SETUP.md) for bootstrap, upgrade and
+rotation procedures. Client logout is not server-side JWT revocation.
+Phase 2C addresses SEC-003 with explicit CORS/proxy configuration, body limits,
+authentication rate limiting, safe errors and compatible HTTP headers. DB-005 uses
+normalized unique candidate matching and a forward user-email index; employee
+uniqueness is blocked by existing duplicates. DB-004 remains deferred.
+See [Phase 2C runbook](docs/security/PHASE_2C_DEPLOYMENT.md). Phase 2B addresses DB-001/002/003 and
+TEST-002 without applying repairs to application data or broadening permissions. LDAP/SSO, directory synchronization
+and Software Center packaging remain proposed integrations.
+
+## Phase 4 performance
+
+The authenticated dashboard and login render from the entry bundle. Feature
+navigation uses a transition around a stable Suspense boundary with
+page-scoped error recovery. The current page stays visible until the next
+page can render. The Office tabs share one page instance and the entry
+retains the Office stylesheet order. Notification navigation observes
+deferred targets within the active session, including rows rendered after
+their containing section.
+Charts load with Analytics and PDF and XLSX libraries load when an export needs
+them. Opening Purchase or Suppliers refreshes supplier data, with the
+latest read winning within the session. The map owns
+its availability and room calendar reads. Workspace tabs can reuse a layout
+from the same mounted Office page until an Office change or retry. Meeting
+Room Reservations uses its own room reads.
+
+Workspace employee and availability reads batch identity resolution and apply
+the existing visibility rules before returning employee data. Meeting list and
+calendar reads share a batch of rooms, requester identities, approved intervals
+and active maintenance blocks. Analytics projects
+joined calculation inputs and retains the public inventory item shape. The
+inventory list resolves its stock threshold once. Admin notification summaries
+count the full recipient history and return up to 50 entries from the same
+statement snapshot. The list and summary use the same ID order when read
+state and creation time tie. Reminder generation runs before the summary.
+
+Phase 4 uses the existing indexes and transaction boundaries. The
+[performance report](docs/audit/PHASE_4_PERFORMANCE_REPORT.md) records the
+implementation measurements and the [independent review](docs/audit/PHASE_4_FINAL_REVIEW.md)
+records the final validation and benchmark comparisons.
+
+## Phase 5 release preparation
+
+Node 22.23.5 and npm 10.9.9 are the reference toolchain. CI validates the
+two lockfiles, frontend lint, backend unused symbols, production builds,
+PostgreSQL migration and integration tests, Docker image builds and
+dependency advisories. The workflow has read-only permissions and performs
+no deployment.
+
+The legacy API root response remains available. Production Compose polls
+`/api/health/ready`, which checks PostgreSQL after application startup.
+`/api/health/live` reports process liveness independently. HTTP responses
+include an internally generated request ID, and unexpected-error logs
+record the ID without request bodies or credentials.
+
+The [controlled release guide](docs/security/PRODUCTION_RELEASE.md) covers
+startup, smoke checks, external TLS and rollback. The
+[recovery guide](docs/database/BACKUP_AND_RECOVERY.md) covers PostgreSQL
+backup, checksum verification and isolated restore. See the
+[Phase 5 report](docs/audit/PHASE_5_PRODUCTION_READINESS_REPORT.md) for
+validation evidence and production administrator prerequisites.
+
+## Task 23 workspace permissions
+
+Workspace identity is resolved by normalized email with ambiguity rejection. A
+Manager may manage assigned collaborators and may directly assign an eligible
+workstation to their own linked employee profile; this operation still uses the
+existing advisory lock, recurrence validation and transaction boundaries. Admins
+may assign any eligible employee, including Admins and Managers. Meeting-room
+and inventory approval policies are unchanged. The fictional demo dataset is
+created only by the explicit `npm run demo:seed` command; generated credentials
+are written to the ignored local `users.txt` file.

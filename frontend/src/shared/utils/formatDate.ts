@@ -6,15 +6,6 @@ export function isPastDate(value?: string | null) {
   return Boolean(value && value < getTodayDate())
 }
 
-export function formatDateTime(value?: string | null) {
-  if (!value) {
-    return "-"
-  }
-
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
-}
-
 export function formatRequestedAt(value?: string) {
   if (!value) {
     return "-"

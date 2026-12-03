@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, OnModuleInit } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
-import { Repository } from "typeorm"
+import { EntityManager, Repository } from "typeorm"
 import { AppSetting } from "./app-setting.entity"
 
 const LOW_STOCK_THRESHOLD_KEY = "lowStockThreshold"
@@ -40,6 +40,8 @@ export class SettingsService implements OnModuleInit {
     @InjectRepository(AppSetting)
     private readonly settingsRepository: Repository<AppSetting>
   ) {}
+
+  withManager(manager: EntityManager) { return new SettingsService(manager.getRepository(AppSetting)) }
 
   async onModuleInit() {
     await Promise.all([

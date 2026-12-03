@@ -364,6 +364,31 @@ test('PostgreSQL migration and authenticated division access', { timeout: 120000
       assert(!summary.items.some(notice => Number(notice.targetId) === request1.id && notice.type === 'PartRequestCreated'))
       await users.update(manager1.id, { managedDivision: 'Division 1' })
     })
+    await t.test('Admin summary limits the page while counting unread items across the recipient history', async () => {
+      await notifications.insert(Array.from({ length: 75 }, (_, index) => ({
+        recipientUserId: admin.id,
+        title: 'Summary fixture',
+        message: 'Synthetic notification',
+        type: 'WorkspaceChanged',
+        targetPage: 'Office Map',
+        isRead: index % 5 === 0,
+        isActionable: index % 2 === 0,
+        createdAt: new Date(Date.UTC(2030, 0, 1, 0, Math.floor(index / 20))),
+      })))
+      const summary = await api(admin, 'GET', '/notifications/summary')
+      const all = await api(admin, 'GET', '/notifications')
+      const unread = all.filter(item => !item.isRead)
+      assert(unread.length > 50)
+      assert.equal(summary.totalUnread, unread.length)
+      assert.equal(summary.counts.actionable, unread.filter(item => item.isActionable).length)
+      assert.deepEqual(summary.items.map(item => item.id), all.slice(0, 50).map(item => String(item.id)))
+      for (const readState of [true, false]) {
+        await notifications.update({ recipientUserId: admin.id }, { isRead: readState })
+        const updated = await api(admin, 'GET', '/notifications/summary')
+        assert.equal(updated.totalUnread, readState ? 0 : all.length)
+        assert.equal(updated.items.length, 50)
+      }
+    })
     await t.test('verified account assignments override stale signed role and division claims', async () => {
       const stale = { token: jwt.sign({ id: collaborator1.id, role: 'Admin', division: 'Division 2' }, process.env.JWT_SECRET) }
       await api(stale, 'GET', `/parts/${division2.id}`, undefined, 403)

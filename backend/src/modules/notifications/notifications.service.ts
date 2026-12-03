@@ -1,37 +1,29 @@
+import { buildNotificationSummary, getWorkflowCounts, visibleWorkflowNotifications } from "./notification-workflow-summary"
+import { sendPendingPurchaseReminders } from "./purchase-reminders"
+import { notificationEntities, CreateNotificationInput } from "./notification-input"
+import { uniqueEmailMatch } from "../../common/email-identity"
+import { inventoryTransaction } from "../../common/inventory-transaction"
 import { Injectable, NotFoundException } from "@nestjs/common"
 import { InjectRepository } from "@nestjs/typeorm"
-import { In, Repository } from "typeorm"
+import { EntityManager, Repository } from "typeorm"
 import { AuthenticatedUser } from "../../common/authenticated-request"
-import { canViewDivision, canViewPart } from "../../common/division-access"
 import { Collaborator, Division } from "../collaborators/collaborator.entity"
 import { MissingItemRequest } from "../missing-item-requests/missing-item-request.entity"
-import { Purchase, PurchaseStatus } from "../purchases/purchase.entity"
+import { Purchase } from "../purchases/purchase.entity"
 import { PartRequest, RequestStatus } from "../requests/part-request.entity"
 import {
-  EmailVerificationStatus,
   User,
   UserRole,
 } from "../users/user.entity"
 import { Notification, NotificationType } from "./notification.entity"
-import { NotificationSeen } from "./notification-seen.entity"
 
-export type CreateNotificationInput = {
-  title: string
-  message: string
-  type: NotificationType
-  targetPage: string
-  targetSection?: string | null
-  targetId?: number | null
-  isActionable?: boolean
-}
+export type { CreateNotificationInput } from "./notification-input"
 
 @Injectable()
 export class NotificationsService {
   constructor(
     @InjectRepository(Notification)
     private readonly notificationsRepository: Repository<Notification>,
-    @InjectRepository(NotificationSeen)
-    private readonly notificationSeenRepository: Repository<NotificationSeen>,
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
     @InjectRepository(PartRequest)
@@ -39,77 +31,56 @@ export class NotificationsService {
     @InjectRepository(MissingItemRequest)
     private readonly missingItemRequestsRepository: Repository<MissingItemRequest>,
     @InjectRepository(Purchase)
-    private readonly purchasesRepository: Repository<Purchase>,
-    @InjectRepository(Collaborator)
-    private readonly collaboratorsRepository: Repository<Collaborator>
+    private readonly purchasesRepository: Repository<Purchase>
   ) {}
+
+  withManager(manager: EntityManager) {
+    return new NotificationsService(manager.getRepository(Notification), manager.getRepository(User), manager.getRepository(PartRequest), manager.getRepository(MissingItemRequest), manager.getRepository(Purchase))
+  }
 
   async findAll(user: AuthenticatedUser) {
     const notifications = await this.notificationsRepository.find({
       where: { recipientUserId: user.id },
-      order: { isRead: "ASC", createdAt: "DESC" },
+      order: { isRead: "ASC", createdAt: "DESC", id: "ASC" },
     })
-    if (user.role === UserRole.Admin) return notifications
-
-    // Recipients may have changed division or role since delivery. Check the
-    // current record as well as recipient ownership before returning messages.
-    const partIds = notifications.filter(item => ["PartRequests", "MyPartRequests"].includes(item.targetSection || "")).map(item => item.targetId!)
-    const missingIds = notifications.filter(item => ["MissingItemRequests", "MyMissingItemRequests"].includes(item.targetSection || "")).map(item => item.targetId!)
-    const purchaseIds = notifications.filter(item => item.targetPage === "Purchase").map(item => item.targetId!)
-    const [partRequests, missingRequests, purchases] = await Promise.all([
-      partIds.length ? this.partRequestsRepository.find({ where: { id: In(partIds) }, relations: { collaborator: true, part: true } }) : [],
-      missingIds.length ? this.missingItemRequestsRepository.find({ where: { id: In(missingIds) }, relations: { collaborator: true } }) : [],
-      purchaseIds.length ? this.purchasesRepository.find({ where: { id: In(purchaseIds) } }) : [],
-    ])
-    const canViewRequest = (request: PartRequest | MissingItemRequest | undefined) => Boolean(request && (
-      user.role === UserRole.InventoryManager
-        ? canViewDivision(request.collaborator?.division, user)
-        : request.collaborator?.email === user.email
-    ))
-    return notifications.filter(item => {
-      if (["PartRequests", "MyPartRequests"].includes(item.targetSection || "")) {
-        const request = partRequests.find(request => request.id === item.targetId)
-        return canViewRequest(request) && Boolean(request && canViewPart(request.part, user))
-      }
-      if (["MissingItemRequests", "MyMissingItemRequests"].includes(item.targetSection || "")) {
-        return canViewRequest(missingRequests.find(request => request.id === item.targetId))
-      }
-      if (item.targetPage === "Purchase") {
-        const purchase = purchases.find(purchase => purchase.id === item.targetId)
-        return user.role === UserRole.InventoryManager && Boolean(purchase && canViewDivision(purchase.division, user))
-      }
-      return item.type !== NotificationType.UserVerificationPending
+    return visibleWorkflowNotifications(notifications, user, {
+      usersRepository: this.usersRepository,
+      partRequestsRepository: this.partRequestsRepository,
+      missingItemRequestsRepository: this.missingItemRequestsRepository,
+      purchasesRepository: this.purchasesRepository,
     })
   }
 
   async getSummary(user: AuthenticatedUser) {
-    if (user.role === UserRole.Admin) {
-      await this.createPendingPurchaseReminders()
-    }
+    const admin = user.role === UserRole.Admin
+    if (admin) await this.createPendingPurchaseReminders()
 
-    const [items, counts] = await Promise.all([
-      this.findAll(user),
-      this.getWorkflowCounts(user),
+    const [summaryItems, counts] = await Promise.all([
+      admin ? this.readAdminSummaryItems(user.id) : this.findAll(user).then(items => ({ items, unreadCounts: undefined })),
+      getWorkflowCounts(user, {
+        usersRepository: this.usersRepository,
+        partRequestsRepository: this.partRequestsRepository,
+        missingItemRequestsRepository: this.missingItemRequestsRepository,
+        purchasesRepository: this.purchasesRepository,
+      }),
     ])
-    const unreadItems = items.filter((item) => !item.isRead)
+    return buildNotificationSummary(summaryItems.items, counts, summaryItems.unreadCounts)
+  }
 
+  private async readAdminSummaryItems(userId: number) {
+    // Window counts and the limited page use the same PostgreSQL statement snapshot.
+    const { raw, entities } = await this.notificationsRepository.createQueryBuilder("notification")
+      .addSelect('COUNT(*) FILTER (WHERE notification."isRead" = false) OVER ()', "unread_total")
+      .addSelect('COUNT(*) FILTER (WHERE notification."isRead" = false AND notification."isActionable" = true) OVER ()', "unread_actionable")
+      .where({ recipientUserId: userId })
+      .orderBy("notification.isRead", "ASC")
+      .addOrderBy("notification.createdAt", "DESC")
+      .addOrderBy("notification.id", "ASC")
+      .limit(50)
+      .getRawAndEntities<{ unread_total: string; unread_actionable: string }>()
     return {
-      totalUnread: unreadItems.length,
-      counts: {
-        ...counts,
-        unread: unreadItems.length,
-        actionable: unreadItems.filter((item) => item.isActionable).length,
-        pendingRequests:
-          counts.pendingPartRequests + counts.pendingMissingItemRequests,
-        pendingPurchases: counts.pendingPurchaseRequests,
-        pendingReturns: counts.pendingReturnConfirmations,
-        informationalUpdates: unreadItems.filter((item) => !item.isActionable)
-          .length,
-      },
-      ...counts,
-      informationalUpdates: unreadItems.filter((item) => !item.isActionable)
-        .length,
-      items: items.slice(0, 50).map((item) => this.toResponse(item)),
+      items: entities,
+      unreadCounts: { total: Number(raw[0]?.unread_total ?? 0), actionable: Number(raw[0]?.unread_actionable ?? 0) },
     }
   }
 
@@ -181,10 +152,8 @@ export class NotificationsService {
       return []
     }
 
-    const user = await this.usersRepository
-      .createQueryBuilder("user")
-      .where("LOWER(user.email) = LOWER(:email)", { email })
-      .getOne()
+    await uniqueEmailMatch(this.usersRepository.manager.getRepository(Collaborator), email)
+    const user = await uniqueEmailMatch(this.usersRepository, email)
 
     return user ? this.createForUsers([user.id], input) : []
   }
@@ -227,117 +196,20 @@ export class NotificationsService {
     userIds: number[],
     input: CreateNotificationInput
   ) {
-    const uniqueIds = [...new Set(userIds)]
-    if (uniqueIds.length === 0) {
-      return []
-    }
-
-    return this.notificationsRepository.save(
-      uniqueIds.map((recipientUserId) =>
-        this.notificationsRepository.create({
-          recipientUserId,
-          title: input.title,
-          message: input.message,
-          type: input.type,
-          targetPage: input.targetPage,
-          targetSection: input.targetSection || null,
-          targetId: input.targetId || null,
-          isActionable: input.isActionable || false,
-        })
-      )
-    )
+    const notifications = notificationEntities(this.notificationsRepository, userIds, input)
+    if (!notifications.length) return []
+    return this.notificationsRepository.save(notifications)
   }
 
-  private async createPendingPurchaseReminders() {
-    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000)
-    const purchases = await this.purchasesRepository.find({
-      where: { status: PurchaseStatus.Pending },
+  private inInventoryTransaction = false
+
+  private async createPendingPurchaseReminders(): Promise<void> {
+    if (!this.inInventoryTransaction) return inventoryTransaction(this.purchasesRepository.manager, async manager => {
+      const service = this.withManager(manager)
+      service.inInventoryTransaction = true
+      return service.createPendingPurchaseReminders()
     })
-
-    for (const purchase of purchases) {
-      if (
-        purchase.createdAt > cutoff ||
-        (purchase.lastReminderAt && purchase.lastReminderAt > cutoff)
-      ) {
-        continue
-      }
-
-      await this.notifyAdmins({
-        title: "Pending purchase reminder",
-        message: `Purchase request for ${purchase.itemName} is still pending approval.`,
-        type: NotificationType.PurchaseReminder,
-        targetPage: "Purchase",
-        targetSection: "PurchaseRequests",
-        targetId: purchase.id,
-        isActionable: true,
-      })
-      purchase.lastReminderAt = new Date()
-      await this.purchasesRepository.save(purchase)
-    }
-  }
-
-  private async getWorkflowCounts(user: AuthenticatedUser) {
-    let pendingUserVerifications = 0
-    let partRequests: PartRequest[] = []
-    let missingRequests: MissingItemRequest[] = []
-    let pendingPurchaseRequests = 0
-
-    if (user.role === UserRole.Admin) {
-      ;[pendingUserVerifications, partRequests, missingRequests, pendingPurchaseRequests] =
-        await Promise.all([
-          this.usersRepository.count({
-            where: {
-              emailVerificationStatus: EmailVerificationStatus.Pending,
-            },
-          }),
-          this.partRequestsRepository.find({
-            where: [
-              { status: RequestStatus.Pending },
-              { status: RequestStatus.ReturnPending },
-            ],
-            relations: { collaborator: true },
-          }),
-          this.missingItemRequestsRepository.find({
-            where: { status: RequestStatus.Pending },
-            relations: { collaborator: true },
-          }),
-          this.purchasesRepository.count({
-            where: { status: PurchaseStatus.Pending },
-          }),
-        ])
-    } else if (user.role === UserRole.InventoryManager) {
-      ;[partRequests, missingRequests] = await Promise.all([
-        this.partRequestsRepository.find({
-          where: [
-            { status: RequestStatus.Pending },
-            { status: RequestStatus.ReturnPending },
-          ],
-          relations: { collaborator: true, part: true },
-        }),
-        this.missingItemRequestsRepository.find({
-          where: { status: RequestStatus.Pending },
-          relations: { collaborator: true },
-        }),
-      ])
-      partRequests = partRequests.filter(
-        (request) => canViewDivision(request.collaborator?.division, user) && canViewPart(request.part, user)
-      )
-      missingRequests = missingRequests.filter(
-        (request) => canViewDivision(request.collaborator?.division, user)
-      )
-    }
-
-    return {
-      pendingUserVerifications,
-      pendingPartRequests: partRequests.filter(
-        (request) => request.status === RequestStatus.Pending
-      ).length,
-      pendingMissingItemRequests: missingRequests.length,
-      pendingPurchaseRequests,
-      pendingReturnConfirmations: partRequests.filter(
-        (request) => request.status === RequestStatus.ReturnPending
-      ).length,
-    }
+    await sendPendingPurchaseReminders(this.purchasesRepository, input => this.notifyAdmins(input))
   }
 
   private async findOwned(id: number, userId: number) {
@@ -348,14 +220,5 @@ export class NotificationsService {
       throw new NotFoundException("Notification not found")
     }
     return notification
-  }
-
-  private toResponse(notification: Notification) {
-    return {
-      ...notification,
-      id: String(notification.id),
-      description: notification.message,
-      actionable: notification.isActionable,
-    }
   }
 }

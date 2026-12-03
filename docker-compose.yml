@@ -22,6 +22,8 @@ services:
       target: production
     restart: unless-stopped
     environment:
+      # Development workflow: production hardening is in compose.production.yml.
+      NODE_ENV: development
       BACKEND_PORT: 3000
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173,http://localhost}
       DB_HOST: postgres
@@ -29,8 +31,8 @@ services:
       DB_USERNAME: ${DB_USERNAME:-postgres}
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       DB_DATABASE: ${DB_DATABASE:-stock_dashboard}
-      DB_SYNCHRONIZE: ${DB_SYNCHRONIZE:-true}
-      JWT_SECRET: ${JWT_SECRET:-replace-with-a-secure-secret}
+      DB_SYNCHRONIZE: ${DB_SYNCHRONIZE:-false}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to a cryptographically generated secret before starting}
     ports:
       - "3000:3000"
     depends_on:

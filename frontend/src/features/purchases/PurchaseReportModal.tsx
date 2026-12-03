@@ -1,6 +1,3 @@
-import { jsPDF } from "jspdf"
-import autoTable from "jspdf-autotable"
-import * as XLSX from "xlsx-js-style"
 import type { Purchase } from "./purchasesTypes"
 import {
   addPdfFooter,
@@ -51,6 +48,7 @@ export async function createPurchaseReportPdf(
   purchases: Purchase[],
   getCreatedBy: (purchase: Purchase) => string
 ) {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")])
   const doc = new jsPDF({ unit: "mm", format: "a4" })
   let logo: string | null = null
 
@@ -92,7 +90,8 @@ export async function createPurchaseReportPdf(
   return doc
 }
 
-export function downloadPurchaseReportXlsx(purchase: Purchase, createdBy: string) {
+export async function downloadPurchaseReportXlsx(purchase: Purchase, createdBy: string) {
+  const XLSX = await import("xlsx-js-style")
   const generatedAt = new Date().toLocaleString()
   const reportRows = getPurchaseReportRows(purchase, createdBy)
   const worksheet = XLSX.utils.aoa_to_sheet([
@@ -106,7 +105,7 @@ export function downloadPurchaseReportXlsx(purchase: Purchase, createdBy: string
   worksheet["!merges"] = [XLSX.utils.decode_range("A1:B1")]
   worksheet["!cols"] = [{ wch: 26 }, { wch: 64 }]
   worksheet["!rows"] = [{ hpt: 28 }, { hpt: 20 }, { hpt: 20 }, { hpt: 8 }]
-  ;(worksheet as XLSX.WorkSheet & { "!freeze"?: unknown })["!freeze"] = {
+  ;(worksheet as import("xlsx-js-style").WorkSheet & { "!freeze"?: unknown })["!freeze"] = {
     xSplit: 0,
     ySplit: 5,
     topLeftCell: "A6",

@@ -1,3 +1,5 @@
+import { LegacyBodyValidationPipe } from "../../common/legacy-body-validation"
+import { UsePipes } from "@nestjs/common"
 import {
   Body,
   Controller,
@@ -16,6 +18,7 @@ import { UserRole } from "../users/user.entity"
 import { SuppliersService } from "./suppliers.service"
 
 @UseGuards(JwtAuthGuard, RolesGuard)
+@UsePipes(new LegacyBodyValidationPipe())
 @Controller("suppliers")
 export class SuppliersController {
   constructor(private readonly suppliersService: SuppliersService) {}

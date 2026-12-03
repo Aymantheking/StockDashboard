@@ -1,3 +1,4 @@
+import { jwtConfiguration } from "./auth-configuration"
 import { Injectable, UnauthorizedException } from "@nestjs/common"
 import { ConfigService } from "@nestjs/config"
 import { PassportStrategy } from "@nestjs/passport"
@@ -9,10 +10,12 @@ import { EmailVerificationStatus } from "../users/user.entity"
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(configService: ConfigService, private readonly usersService: UsersService) {
+    const settings = jwtConfiguration(configService)
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: configService.get<string>("JWT_SECRET", "local-dev-secret"),
+      secretOrKey: settings.secret,
+      algorithms: [settings.algorithm],
     })
   }
 

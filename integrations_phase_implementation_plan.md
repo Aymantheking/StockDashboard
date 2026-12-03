@@ -1,3 +1,7 @@
+> Proposed integration plan, retained for reference. LDAP/SSO, directory
+> synchronization and Software Center packaging are not completed integrations.
+> See README.md for the implemented application and current run commands.
+
 # Integrations Phase — Electronic Parts Inventory Dashboard
 
 # Goal

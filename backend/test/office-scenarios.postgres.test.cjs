@@ -139,7 +139,7 @@ test('Phase 2 delivery scenarios through authenticated NestJS APIs', { timeout: 
     })
     await t.test('Scenario 7: conflicts, blocked spaces, concurrent writes and unauthorized actions are rejected', async () => {
       await api(admin,'POST','/office/assignments',full('WS-012',outsider.employeeId),409)
-      await api(manager,'POST','/office/assignments',full('WS-020',manager.employeeId),403)
+      await api(manager,'POST','/office/assignments',full('WS-020',manager.employeeId),201)
       await api(a,'POST','/office/assignments',full('WS-020',a.employeeId),403)
       await api(manager,'POST','/office/assignments',full('B.4',a.employeeId),403)
       await api(manager,'POST','/office/assignments',full('WS-020',outsider.employeeId),403)

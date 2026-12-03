@@ -1,8 +1,11 @@
+import { LegacyBodyValidationPipe } from "../../common/legacy-body-validation"
+import { UsePipes } from "@nestjs/common"
 import { Body, Controller, Get, Post, Req, UseGuards } from "@nestjs/common"
 import { AuthenticatedRequest } from "../../common/authenticated-request"
 import { AuthService } from "./auth.service"
 import { JwtAuthGuard } from "./jwt-auth.guard"
 
+@UsePipes(new LegacyBodyValidationPipe())
 @Controller("auth")
 export class AuthController {
   constructor(private readonly authService: AuthService) {}

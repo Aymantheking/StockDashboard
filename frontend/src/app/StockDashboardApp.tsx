@@ -1,185 +1,71 @@
-import { useEffect, useState } from "react"
+import { getSidebarBadgeCounts, useAppNavigation } from "./useAppNavigation"
+import { useNotificationSummary } from "./useNotificationSummary"
+import { useProcurementData } from "./useProcurementData"
+import { useSettingsData } from "./useSettingsData"
+import { useStockData } from "./useStockData"
 import {
-  endpoints,
-  notificationSummaryEndpoint,
-} from "../shared/api/endpoints"
-import {
-  hasRole,
-} from "../shared/utils/permissions"
-import type { Purchase } from "../features/purchases/purchasesTypes"
-import { PurchasesPage } from "../features/purchases/PurchasesPage"
-import type { Part } from "../features/inventory/inventoryTypes"
-import { InventoryPage } from "../features/inventory/InventoryPage"
-import type { Reservation } from "../features/reservations/reservationsTypes"
-import type {
-  Collaborator,
-} from "../features/collaborators/collaboratorsTypes"
-import { CollaboratorsPage as Collaborators } from "../features/collaborators/CollaboratorsPage"
-import type { Supplier } from "../features/suppliers/suppliersTypes"
-import { SuppliersPage } from "../features/suppliers/SuppliersPage"
-import type { AppSettings } from "../features/settings/settingsTypes"
-import { SettingsPage } from "../features/settings/SettingsPage"
-import type {
-  MissingItemRequest,
-  PartRequest,
-} from "../features/requests/requestsTypes"
-import { RequestsPage } from "../features/requests/RequestsPage"
-import { MyRequestsPage } from "../features/requests/MyRequestsPage"
-import { ReservationsPage } from "../features/reservations/ReservationsPage"
+  AuthSession,
+  clearStoredSession,
+  readStoredSession,
+  saveStoredSession,
+  sessionExpiredMessage,
+} from "../features/auth/authSession"
+import { lazy, Suspense, useEffect, useEffectEvent, useState } from "react"
+import { PageLoadBoundary } from "./PageLoadBoundary"
+import "../features/office/office.css"
+import "../features/office/officeRefinement.css"
+import "../features/office/officeWorkflow.css"
+import { endpoints } from "../shared/api/endpoints"
+import { hasRole } from "../shared/utils/permissions"
+import type { MissingItemRequest, PartRequest } from "../features/requests/requestsTypes"
 import type { AnalyticsSummary } from "../features/analytics/analyticsTypes"
-import type {
-  AuthResponse,
-  AuthUser,
-} from "../features/auth/authTypes"
+import type { AuthResponse, AuthUser } from "../features/auth/authTypes"
 import { LoginPage } from "../features/auth/LoginPage"
 import { DashboardPage as Dashboard } from "../features/dashboard/DashboardPage"
-import { AnalyticsPage as Analytics } from "../features/analytics/AnalyticsPage"
-import type {
-  NotificationItemSummary,
-  NotificationSummary,
-} from "../features/notifications/notificationsTypes"
-import { NotificationsDropdown as NotificationDropdown } from "../features/notifications/NotificationsDropdown"
+import {
+  NotificationsDropdown as NotificationDropdown,
+} from "../features/notifications/NotificationsDropdown"
 import { AppLayout } from "./layout/AppLayout"
 import { Header } from "./layout/Header"
 import { Sidebar } from "./layout/Sidebar"
 import { SidebarSection as SidebarNavigation } from "./layout/SidebarSection"
 import { getVisiblePages, officePages } from "./routes"
-import { OfficeManagementPage } from "../features/office/OfficeManagementPage"
 import { configureApiClient } from "../services/api/client"
-import { inventoryApi } from "../services/api/inventoryApi"
-import { collaboratorApi } from "../services/api/collaboratorApi"
-import { reservationApi } from "../services/api/reservationApi"
 import { requestApi } from "../services/api/requestApi"
 
+const PurchasesPage = lazy(() => import("../features/purchases/PurchasesPage").then(module => ({ default: module.PurchasesPage })))
+const InventoryPage = lazy(() => import("../features/inventory/InventoryPage").then(module => ({ default: module.InventoryPage })))
+const Collaborators = lazy(() => import("../features/collaborators/CollaboratorsPage").then(module => ({ default: module.CollaboratorsPage })))
+const SuppliersPage = lazy(() => import("../features/suppliers/SuppliersPage").then(module => ({ default: module.SuppliersPage })))
+const SettingsPage = lazy(() => import("../features/settings/SettingsPage").then(module => ({ default: module.SettingsPage })))
+const RequestsPage = lazy(() => import("../features/requests/RequestsPage").then(module => ({ default: module.RequestsPage })))
+const MyRequestsPage = lazy(() => import("../features/requests/MyRequestsPage").then(module => ({ default: module.MyRequestsPage })))
+const ReservationsPage = lazy(() => import("../features/reservations/ReservationsPage").then(module => ({ default: module.ReservationsPage })))
+const Analytics = lazy(() => import("../features/analytics/AnalyticsPage").then(module => ({ default: module.AnalyticsPage })))
+const OfficeManagementPage = lazy(() => import("../features/office/OfficeManagementPage").then(module => ({ default: module.OfficeManagementPage })))
+
 const ANALYTICS_API_URL = endpoints.analyticsSummary
-const USERS_API_URL = endpoints.users
-const SETTINGS_API_URL = endpoints.settings
-const PURCHASES_API_URL = endpoints.purchases
-const SUPPLIERS_API_URL = endpoints.suppliers
-const NOTIFICATIONS_BASE_API_URL = endpoints.notifications
-const NOTIFICATIONS_API_URL = notificationSummaryEndpoint
-
-function emptyNotificationSummary(): NotificationSummary {
-  return {
-    totalUnread: 0,
-    counts: {
-      pendingUserVerifications: 0,
-      pendingPartRequests: 0,
-      pendingMissingItemRequests: 0,
-      pendingPurchaseRequests: 0,
-      pendingReturnConfirmations: 0,
-      informationalUpdates: 0,
-    },
-    pendingUserVerifications: 0,
-    pendingPartRequests: 0,
-    pendingMissingItemRequests: 0,
-    pendingPurchaseRequests: 0,
-    pendingReturnConfirmations: 0,
-    informationalUpdates: 0,
-    items: [],
-  }
-}
-
-function normalizeNotificationSummary(summary: NotificationSummary) {
-  const counts = {
-    pendingUserVerifications:
-      summary.counts?.pendingUserVerifications ??
-      summary.pendingUserVerifications ??
-      0,
-    pendingPartRequests:
-      summary.counts?.pendingPartRequests ?? summary.pendingPartRequests ?? 0,
-    pendingMissingItemRequests:
-      summary.counts?.pendingMissingItemRequests ??
-      summary.pendingMissingItemRequests ??
-      0,
-    pendingPurchaseRequests:
-      summary.counts?.pendingPurchaseRequests ??
-      summary.pendingPurchaseRequests ??
-      0,
-    pendingReturnConfirmations:
-      summary.counts?.pendingReturnConfirmations ??
-      summary.pendingReturnConfirmations ??
-      0,
-    informationalUpdates:
-      summary.counts?.informationalUpdates ?? summary.informationalUpdates ?? 0,
-  }
-
-  return {
-    ...summary,
-    counts,
-    pendingUserVerifications: counts.pendingUserVerifications,
-    pendingPartRequests: counts.pendingPartRequests,
-    pendingMissingItemRequests: counts.pendingMissingItemRequests,
-    pendingPurchaseRequests: counts.pendingPurchaseRequests,
-    pendingReturnConfirmations: counts.pendingReturnConfirmations,
-    informationalUpdates: counts.informationalUpdates,
-    items: summary.items || [],
-  }
-}
-
-function normalizePart(part: Part): Part {
-  const legacyQuantity = Number(part.quantity ?? 0)
-  const availableQuantity = Number(part.availableQuantity ?? legacyQuantity)
-  const reservedQuantity = Number(part.reservedQuantity ?? 0)
-  const borrowedQuantity = Number(part.borrowedQuantity ?? 0)
-  const damagedQuantity = Number(part.damagedQuantity ?? 0)
-  const totalQuantity = Number(
-    part.totalQuantity ??
-    availableQuantity + reservedQuantity + borrowedQuantity + damagedQuantity
-  )
-
-  return {
-    ...part,
-    quantity: availableQuantity,
-    totalQuantity,
-    availableQuantity,
-    reservedQuantity,
-    borrowedQuantity,
-    damagedQuantity,
-    manufacturer: part.manufacturer || "",
-    location: part.location || "",
-    description: part.description || "",
-    stockAllocationNote: part.stockAllocationNote || "",
-    imageData: part.imageData || "",
-    status: part.status || "",
-  }
-}
-
-function getStoredUser() {
-  const storedUser = localStorage.getItem("stockdashboard_user")
-
-  if (!storedUser) {
-    return null
-  }
-
-  try {
-    return JSON.parse(storedUser) as AuthUser
-  } catch {
-    localStorage.removeItem("stockdashboard_user")
-    return null
-  }
-}
 
 function App() {
-  const [activePage, setActivePage] = useState("Dashboard")
-  const [authToken, setAuthToken] = useState(
-    () => localStorage.getItem("stockdashboard_token") || ""
-  )
-  const [currentUser, setCurrentUser] = useState<AuthUser | null>(getStoredUser)
+  const [session, setSession] = useState<AuthResponse | null>(() => readStoredSession(localStorage))
   const [authError, setAuthError] = useState("")
-  const [parts, setParts] = useState<Part[]>([])
-  const [isLoadingParts, setIsLoadingParts] = useState(true)
-  const [partsError, setPartsError] = useState<string | null>(null)
-  const [reservations, setReservations] = useState<Reservation[]>([])
-  const [isLoadingReservations, setIsLoadingReservations] = useState(true)
-  const [reservationsError, setReservationsError] = useState<string | null>(
-    null
-  )
-  const [collaborators, setCollaborators] = useState<Collaborator[]>([])
-  const [isLoadingCollaborators, setIsLoadingCollaborators] = useState(true)
-  const [collaboratorsError, setCollaboratorsError] = useState<string | null>(
-    null
-  )
+  function logout(message?: unknown) {
+    clearStoredSession(localStorage)
+    setSession(null)
+    setAuthError(typeof message === "string" ? message : "")
+  }
+  function login(response: AuthResponse) {
+    saveStoredSession(localStorage, response)
+    setSession(response)
+    setAuthError("")
+  }
+  return session
+    ? <AuthenticatedApp key={session.accessToken} authToken={session.accessToken} currentUser={session.user} onLogout={logout}/>
+    : <LoginPage authError={authError} onLogin={login} setAuthError={setAuthError}/>
+}
+
+function AuthenticatedApp({ authToken, currentUser, onLogout }: { authToken: string; currentUser: AuthUser; onLogout: (message?: unknown) => void }) {
+  const [requestSession] = useState(() => new AuthSession(authToken, () => onLogout(sessionExpiredMessage)))
   const [analyticsSummary, setAnalyticsSummary] =
     useState<AnalyticsSummary | null>(null)
   const [isLoadingAnalytics, setIsLoadingAnalytics] = useState(true)
@@ -190,146 +76,75 @@ function App() {
   >([])
   const [isLoadingRequests, setIsLoadingRequests] = useState(true)
   const [requestsError, setRequestsError] = useState<string | null>(null)
-  const [users, setUsers] = useState<AuthUser[]>([])
-  const [usersError, setUsersError] = useState<string | null>(null)
-  const [appSettings, setAppSettings] = useState<AppSettings>({
-    lowStockThreshold: 5,
-    lateReturnPenaltyStars: 0.5,
-    damagedItemPenaltyStars: 1,
-    stockLocations: [
-      "Office",
-      "Laboratory",
-      "Room 1",
-      "Cabinet C1",
-      "Cabinet C2",
-      "Receiving Area",
-    ],
-    inventoryCategories: [
-      "Microprocessors",
-      "Microcontrollers",
-      "PCBs",
-      "Sensors",
-      "Actuators",
-      "Development Boards",
-      "Communication Modules",
-      "Connectors",
-      "Cables",
-      "Power Modules",
-      "Test Equipment",
-      "Tools",
-      "Other",
-    ],
-    appName: "Scalian Inventory System",
-  })
-  const [settingsError, setSettingsError] = useState<string | null>(null)
-  const [settingsSuccess, setSettingsSuccess] = useState("")
-  const [purchases, setPurchases] = useState<Purchase[]>([])
-  const [isLoadingPurchases, setIsLoadingPurchases] = useState(false)
-  const [purchasesError, setPurchasesError] = useState<string | null>(null)
-  const [suppliers, setSuppliers] = useState<Supplier[]>([])
-  const [isLoadingSuppliers, setIsLoadingSuppliers] = useState(false)
-  const [suppliersError, setSuppliersError] = useState<string | null>(null)
-  const [notificationSummary, setNotificationSummary] =
-    useState<NotificationSummary>(emptyNotificationSummary())
-  const [highlightTarget, setHighlightTarget] = useState<{
-    targetPage: string
-    targetSection?: string
-    targetId?: number
-  } | null>(null)
-  const [isNotificationOpen, setIsNotificationOpen] = useState(false)
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(
-    () => localStorage.getItem("stockdashboard_sidebar_collapsed") === "true"
-  )
+  const {
+    parts,
+    isLoadingParts,
+    partsError,
+    setPartsError,
+    collaborators,
+    isLoadingCollaborators,
+    collaboratorsError,
+    setCollaboratorsError,
+    reservations,
+    isLoadingReservations,
+    reservationsError,
+    setReservationsError,
+    loadParts,
+    loadCollaborators,
+    loadReservations,
+  } = useStockData(requestSession)
+  const {
+    users,
+    usersError,
+    setUsersError,
+    appSettings,
+    settingsError,
+    settingsSuccess,
+    setSettingsError,
+    setSettingsSuccess,
+    loadUsers,
+    loadSettings,
+  } = useSettingsData(requestSession, currentUser.role)
+  const {
+    purchases,
+    isLoadingPurchases,
+    purchasesError,
+    setPurchasesError,
+    suppliers,
+    isLoadingSuppliers,
+    suppliersError,
+    setSuppliersError,
+    loadPurchases,
+    loadSuppliers: reloadSuppliers,
+  } = useProcurementData(requestSession, currentUser.role)
+  const {
+    notificationSummary,
+    loadNotificationSummary,
+    markAllNotificationsSeen,
+    markNotificationSeen,
+    deleteNotification,
+    clearReadNotifications,
+  } = useNotificationSummary(requestSession)
+  const {
+    activePage, setActivePage, highlightTarget, isNotificationOpen, isSidebarCollapsed,
+    setIsSidebarCollapsed, handleNotificationNavigate, toggleNotifications,
+  } = useAppNavigation(markNotificationSeen)
 
-  useEffect(() => {
-    localStorage.setItem(
-      "stockdashboard_sidebar_collapsed",
-      String(isSidebarCollapsed)
-    )
-  }, [isSidebarCollapsed])
-
-  function handleLogout(message = "") {
-    localStorage.removeItem("stockdashboard_token")
-    localStorage.removeItem("stockdashboard_user")
-    setAuthToken("")
-    setCurrentUser(null)
-    setAuthError(message)
-    setActivePage("Dashboard")
-  }
-
-  function handleLogin(authResponse: AuthResponse) {
-    localStorage.setItem("stockdashboard_token", authResponse.accessToken)
-    localStorage.setItem("stockdashboard_user", JSON.stringify(authResponse.user))
-    setAuthToken(authResponse.accessToken)
-    setCurrentUser(authResponse.user)
-    setAuthError("")
-    setActivePage("Dashboard")
+  function handleLogout() {
+    requestSession.dispose()
+    onLogout()
   }
 
   useEffect(() => {
-    configureApiClient(
-      () => authToken || localStorage.getItem("stockdashboard_token"),
-      () => handleLogout("Your session has expired. Please log in again.")
-    )
-  }, [authToken])
+    requestSession.activate()
+    const release = configureApiClient(requestSession)
+    return () => { release(); requestSession.dispose() }
+  }, [requestSession])
 
-  async function apiFetch(url: string, options: RequestInit = {}) {
-    const headers = new Headers(options.headers)
-    headers.set("Authorization", `Bearer ${authToken}`)
-
-    const response = await fetch(url, {
-      ...options,
-      headers,
-    })
-
-    if (response.status === 401) {
-      handleLogout("Your session has expired. Please log in again.")
-    }
-
-    return response
-  }
-
-  async function loadParts() {
-    try {
-      setIsLoadingParts(true)
-      setPartsError(null)
-
-      const data = await inventoryApi.list()
-      setParts(data.map(normalizePart))
-    } catch {
-      setPartsError("Failed to load parts from backend")
-    } finally {
-      setIsLoadingParts(false)
-    }
-  }
-
-  async function loadCollaborators() {
-    try {
-      setIsLoadingCollaborators(true)
-      setCollaboratorsError(null)
-
-      setCollaborators(await collaboratorApi.list())
-    } catch {
-      setCollaboratorsError("Failed to load collaborators from backend")
-    } finally {
-      setIsLoadingCollaborators(false)
-    }
-  }
-
-  async function loadReservations() {
-    try {
-      setIsLoadingReservations(true)
-      setReservationsError(null)
-
-      setReservations(await reservationApi.list())
-    } catch {
-      setReservationsError("Failed to load reservations from backend")
-    } finally {
-      setIsLoadingReservations(false)
-    }
-  }
+  const apiFetch = requestSession.fetch
 
   async function loadAnalytics() {
+    const isCurrent = requestSession.checkpoint()
     try {
       setIsLoadingAnalytics(true)
       setAnalyticsError(null)
@@ -343,13 +158,16 @@ function App() {
       const data = (await response.json()) as AnalyticsSummary
       setAnalyticsSummary(data)
     } catch {
+      if (!isCurrent()) return
       setAnalyticsError("Failed to load analytics")
     } finally {
-      setIsLoadingAnalytics(false)
+      if (isCurrent()) setIsLoadingAnalytics(false)
     }
   }
 
   async function loadRequests() {
+    const isCurrent = requestSession.checkpoint()
+    if (!isCurrent()) return
     try {
       setIsLoadingRequests(true)
       setRequestsError(null)
@@ -363,205 +181,14 @@ function App() {
       setPartRequests(requests)
       setMissingItemRequests(missingRequests)
     } catch {
+      if (!isCurrent()) return
       setRequestsError("Failed to load requests")
     } finally {
-      setIsLoadingRequests(false)
+      if (isCurrent()) setIsLoadingRequests(false)
     }
   }
 
-  async function loadUsers() {
-    if (currentUser?.role !== "Admin") {
-      return
-    }
-
-    try {
-      setUsersError(null)
-      const response = await apiFetch(USERS_API_URL)
-
-      if (!response.ok) {
-        throw new Error("Failed to load users")
-      }
-
-      setUsers((await response.json()) as AuthUser[])
-    } catch {
-      setUsersError("Failed to load users")
-    }
-  }
-
-  async function loadSettings() {
-    try {
-      setSettingsError(null)
-      const response = await apiFetch(SETTINGS_API_URL)
-
-      if (!response.ok) {
-        throw new Error("Failed to load settings")
-      }
-
-      const data = (await response.json()) as Partial<AppSettings>
-      setAppSettings((current) => ({
-        ...current,
-        ...data,
-        appName: "Scalian Inventory System",
-        stockLocations: data.stockLocations?.length
-          ? data.stockLocations
-          : current.stockLocations,
-        inventoryCategories: data.inventoryCategories?.length
-          ? data.inventoryCategories
-          : current.inventoryCategories,
-      }))
-    } catch {
-      setSettingsError("Failed to load settings")
-    }
-  }
-
-  async function loadPurchases() {
-    if (
-      currentUser?.role !== "Admin" &&
-      currentUser?.role !== "Inventory Manager"
-    ) {
-      return
-    }
-
-    try {
-      setIsLoadingPurchases(true)
-      setPurchasesError(null)
-      const response = await apiFetch(PURCHASES_API_URL)
-
-      if (!response.ok) {
-        throw new Error("Failed to load purchases")
-      }
-
-      setPurchases((await response.json()) as Purchase[])
-    } catch {
-      setPurchasesError("Failed to load purchases")
-    } finally {
-      setIsLoadingPurchases(false)
-    }
-  }
-
-  async function loadSuppliers() {
-    if (
-      currentUser?.role !== "Admin" &&
-      currentUser?.role !== "Inventory Manager"
-    ) {
-      return
-    }
-
-    try {
-      setIsLoadingSuppliers(true)
-      setSuppliersError(null)
-      const response = await apiFetch(SUPPLIERS_API_URL)
-
-      if (!response.ok) {
-        throw new Error("Failed to load suppliers")
-      }
-
-      setSuppliers((await response.json()) as Supplier[])
-    } catch {
-      setSuppliersError("Failed to load suppliers")
-    } finally {
-      setIsLoadingSuppliers(false)
-    }
-  }
-
-  async function loadNotificationSummary() {
-    try {
-      const response = await apiFetch(NOTIFICATIONS_API_URL)
-
-      if (!response.ok) {
-        throw new Error("Failed to load notifications")
-      }
-
-      setNotificationSummary(
-        normalizeNotificationSummary((await response.json()) as NotificationSummary)
-      )
-    } catch {
-      setNotificationSummary(emptyNotificationSummary())
-    }
-  }
-
-  async function markAllNotificationsSeen() {
-    try {
-      const response = await apiFetch(`${NOTIFICATIONS_BASE_API_URL}/read-all`, {
-        method: "PUT",
-      })
-
-      if (!response.ok) {
-        throw new Error("Failed to mark notifications as seen")
-      }
-
-      setNotificationSummary(
-        normalizeNotificationSummary((await response.json()) as NotificationSummary)
-      )
-    } catch {
-      await loadNotificationSummary()
-    }
-  }
-
-  async function markNotificationSeen(notificationId: string) {
-    try {
-      const response = await apiFetch(
-        `${NOTIFICATIONS_BASE_API_URL}/${notificationId}/read`,
-        {
-          method: "PUT",
-        }
-      )
-
-      if (!response.ok) {
-        throw new Error("Failed to mark notification as read")
-      }
-
-      setNotificationSummary(
-        normalizeNotificationSummary((await response.json()) as NotificationSummary)
-      )
-    } catch {
-      await loadNotificationSummary()
-    }
-  }
-
-  async function deleteNotification(notificationId: string) {
-    try {
-      const response = await apiFetch(
-        `${NOTIFICATIONS_BASE_API_URL}/${notificationId}`,
-        {
-          method: "DELETE",
-        }
-      )
-
-      if (!response.ok) {
-        throw new Error("Failed to delete notification")
-      }
-
-      setNotificationSummary(
-        normalizeNotificationSummary((await response.json()) as NotificationSummary)
-      )
-    } catch {
-      await loadNotificationSummary()
-    }
-  }
-
-  async function clearReadNotifications() {
-    try {
-      const response = await apiFetch(
-        `${NOTIFICATIONS_BASE_API_URL}/clear-read`,
-        {
-          method: "DELETE",
-        }
-      )
-
-      if (!response.ok) {
-        throw new Error("Failed to clear read notifications")
-      }
-
-      setNotificationSummary(
-        normalizeNotificationSummary((await response.json()) as NotificationSummary)
-      )
-    } catch {
-      await loadNotificationSummary()
-    }
-  }
-
-  useEffect(() => {
+  const loadSessionData = useEffectEvent(() => {
     if (!authToken || !currentUser) {
       return
     }
@@ -579,23 +206,18 @@ function App() {
       loadReservations()
       loadAnalytics()
       loadPurchases()
-      loadSuppliers()
     }
 
     if (currentUser.role === "Admin") {
       loadUsers()
     }
+  })
+  useEffect(() => {
+    let mounted = true
+    // Dispatch only after the session transport has been configured.
+    queueMicrotask(() => { if (mounted) loadSessionData() })
+    return () => { mounted = false }
   }, [authToken])
-
-  if (!authToken || !currentUser) {
-    return (
-      <LoginPage
-        authError={authError}
-        onLogin={handleLogin}
-        setAuthError={setAuthError}
-      />
-    )
-  }
 
   const pages = getVisiblePages(currentUser)
   const canManageParts = hasRole(currentUser, ["Admin", "Inventory Manager"])
@@ -614,41 +236,13 @@ function App() {
   const canUsePurchases = hasRole(currentUser, ["Admin", "Inventory Manager"])
   const activeVisiblePage =
     activePage === "Dashboard" || pages.includes(activePage) ? activePage : pages[0]
-  const notificationCount = notificationSummary.totalUnread
-
-  function handleNotificationNavigate(item: NotificationItemSummary) {
-    if (!item.isRead) {
-      void markNotificationSeen(item.id)
+  useEffect(() => {
+    if (activeVisiblePage === "Purchase" || activeVisiblePage === "Suppliers") {
+      void reloadSuppliers()
     }
-    setActivePage(item.targetPage)
-    setIsNotificationOpen(false)
-    setHighlightTarget({
-      targetPage: item.targetPage,
-      targetSection: item.targetSection,
-      targetId: item.targetId,
-    })
+  }, [activeVisiblePage, reloadSuppliers])
 
-    window.setTimeout(() => {
-      const targetElement =
-        item.targetId !== undefined
-          ? document.getElementById(
-            `${item.targetSection || item.targetPage}-${item.targetId}`
-          )
-          : null
-      const sectionElement = item.targetSection
-        ? document.getElementById(item.targetSection)
-        : document.getElementById(item.targetPage)
-
-        ; (targetElement || sectionElement)?.scrollIntoView({
-          behavior: "smooth",
-          block: "center",
-        })
-    }, 100)
-  }
-
-  function toggleNotifications() {
-    setIsNotificationOpen(!isNotificationOpen)
-  }
+  const notificationCount = notificationSummary.totalUnread
 
   return (
     <AppLayout
@@ -689,6 +283,8 @@ function App() {
         </Sidebar>
       }
     >
+      <Suspense fallback={<p className="p-6 text-gray-500" role="status">Loading page…</p>}>
+        <PageLoadBoundary key={officePages.includes(activeVisiblePage) ? "Office Management" : activeVisiblePage}>
           {officePages.includes(activeVisiblePage) && (
             <OfficeManagementPage key={currentUser.id} page={activeVisiblePage} currentUser={currentUser} apiFetch={apiFetch} onNavigate={setActivePage} />
           )}
@@ -767,7 +363,7 @@ function App() {
               isLoadingSuppliers={isLoadingSuppliers}
               suppliersError={suppliersError}
               apiFetch={apiFetch}
-              reloadSuppliers={loadSuppliers}
+              reloadSuppliers={reloadSuppliers}
               setSuppliersError={setSuppliersError}
               canEditSuppliers={
                 currentUser.role === "Admin" ||
@@ -855,23 +451,10 @@ function App() {
               reloadNotificationSummary={loadNotificationSummary}
             />
           )}
+        </PageLoadBoundary>
+      </Suspense>
     </AppLayout>
   )
-}
-
-function getSidebarBadgeCounts(summary: NotificationSummary) {
-  const counts = summary.counts
-  const requestsCount =
-    counts.pendingPartRequests +
-    counts.pendingMissingItemRequests +
-    counts.pendingReturnConfirmations
-
-  return {
-    Requests: requestsCount,
-    Settings: counts.pendingUserVerifications,
-    Purchase: counts.pendingPurchaseRequests,
-    "My Requests": summary.totalUnread,
-  }
 }
 
 export default App

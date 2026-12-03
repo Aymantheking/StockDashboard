@@ -1,3 +1,7 @@
+> Historical design reference: the original branding/product brief. The current
+> Scalian implementation and supported workflows are documented in README.md,
+> PROJECT_ARCHITECTURE.md and docs/office/SCALIAN_OFFICE_DESIGN.md.
+
 # Bertrandt — Electronic Parts Inventory & Reservation Dashboard
 
 > Internal inventory management platform for engineering and development teams.

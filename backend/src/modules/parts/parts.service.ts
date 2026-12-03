@@ -1,3 +1,4 @@
+import { inventoryTransaction } from "../../common/inventory-transaction"
 import {
   BadRequestException,
   Injectable,
@@ -17,13 +18,24 @@ type PartInput = Partial<
 
 @Injectable()
 export class PartsService implements OnModuleInit {
+  private inInventoryTransaction = false
+
+  private transaction<T>(work: (service: PartsService) => Promise<T>): Promise<T> {
+    return inventoryTransaction(this.partsRepository.manager, async manager => {
+      const service = new PartsService(manager.getRepository(Part), this.settingsService.withManager(manager))
+      service.inInventoryTransaction = true
+      return work(service)
+    })
+  }
+
   constructor(
     @InjectRepository(Part)
     private readonly partsRepository: Repository<Part>,
     private readonly settingsService: SettingsService
   ) {}
 
-  async onModuleInit() {
+  async onModuleInit(): Promise<void> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.onModuleInit())
     const count = await this.partsRepository.count()
 
     if (count === 0) {
@@ -80,7 +92,7 @@ export class PartsService implements OnModuleInit {
       return
     }
 
-    await this.migrateLegacyRows()
+    // Existing stock is never repaired or rewritten automatically.
   }
 
   async findAll(user: AuthenticatedUser) {
@@ -94,7 +106,8 @@ export class PartsService implements OnModuleInit {
     return (await this.withCalculatedStatuses([part]))[0]
   }
 
-  async create(input: PartInput, user: AuthenticatedUser) {
+  async create(input: PartInput, user: AuthenticatedUser): Promise<Part> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.create(input, user))
     validateAssignedDivision(input.assignedDivision)
     assertCanManagePart({ assignedDivision: input.assignedDivision }, user)
     const normalizedInput = await this.normalizePartInput(this.safeInput(input))
@@ -104,7 +117,8 @@ export class PartsService implements OnModuleInit {
     return this.withCalculatedStatus(await this.partsRepository.save(part))
   }
 
-  async update(id: number, input: PartInput, user: AuthenticatedUser) {
+  async update(id: number, input: PartInput, user: AuthenticatedUser): Promise<Part> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.update(id, input, user))
     const part = await this.findStoredPart(id)
     assertCanManagePart(part, user)
     if (input.assignedDivision !== undefined) {
@@ -125,51 +139,12 @@ export class PartsService implements OnModuleInit {
     return this.withCalculatedStatus(await this.partsRepository.save(part))
   }
 
-  async remove(id: number, user: AuthenticatedUser) {
+  async remove(id: number, user: AuthenticatedUser): Promise<{ deleted: boolean }> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.remove(id, user))
     const part = await this.findStoredPart(id)
     assertCanManagePart(part, user)
     await this.partsRepository.remove(part)
     return { deleted: true }
-  }
-
-  private async migrateLegacyRows() {
-    const parts = await this.partsRepository.find()
-    const migratedParts = parts
-      .filter(
-        (part) =>
-          (part.totalQuantity === 0 && part.quantity > 0) ||
-          this.isGeneratedPurchaseReference(part.reference)
-      )
-      .map((part) => {
-        const legacyQuantity = Number(part.quantity || 0)
-        const legacyStatus = part.status || "Available"
-
-        if (part.totalQuantity === 0 && part.quantity > 0) {
-          part.totalQuantity = legacyQuantity
-          part.availableQuantity =
-            legacyStatus === "Available" || legacyStatus === "Low Stock"
-              ? legacyQuantity
-              : 0
-          part.reservedQuantity =
-            legacyStatus === "Reserved" ? legacyQuantity : 0
-          part.borrowedQuantity =
-            legacyStatus === "Borrowed" ? legacyQuantity : 0
-          part.damagedQuantity =
-            legacyStatus === "Damaged" ? legacyQuantity : 0
-
-          this.syncLegacyFields(part)
-        }
-
-        if (this.isGeneratedPurchaseReference(part.reference)) {
-          part.reference = ""
-        }
-
-        return part
-      })
-
-    if (migratedParts.length > 0) {
-      await this.partsRepository.save(migratedParts)
-    }
   }
 
   private safeInput(input: PartInput): PartInput {
@@ -208,7 +183,7 @@ export class PartsService implements OnModuleInit {
       stockAllocationNote: input.stockAllocationNote || "",
     } as Part
 
-    normalizedPart.status = await this.calculateStatus(normalizedPart)
+    normalizedPart.status = this.calculateStatus(normalizedPart, await this.settingsService.getLowStockThreshold())
     return normalizedPart
   }
 
@@ -265,21 +240,24 @@ export class PartsService implements OnModuleInit {
   }
 
   private async withCalculatedStatuses(parts: Part[]) {
-    return Promise.all(parts.map((part) => this.withCalculatedStatus(part)))
+    if (parts.length === 0) return []
+    const threshold = await this.settingsService.getLowStockThreshold()
+    return parts.map(part => this.withStatus(part, threshold))
   }
 
   private async withCalculatedStatus(part: Part) {
-    const status = await this.calculateStatus(part)
+    return this.withStatus(part, await this.settingsService.getLowStockThreshold())
+  }
+
+  private withStatus(part: Part, threshold: number) {
     return {
       ...part,
       quantity: part.availableQuantity,
-      status,
+      status: this.calculateStatus(part, threshold),
     }
   }
 
-  private async calculateStatus(part: Part) {
-    const threshold = await this.settingsService.getLowStockThreshold()
-
+  private calculateStatus(part: Part, threshold: number) {
     if (part.totalQuantity === 0 || part.availableQuantity === 0) {
       return "Not Available"
     }
@@ -301,15 +279,4 @@ export class PartsService implements OnModuleInit {
     return part
   }
 
-  private syncLegacyFields(part: Part) {
-    part.quantity = part.availableQuantity
-    part.status =
-      part.totalQuantity === 0 || part.availableQuantity === 0
-        ? "Not Available"
-        : "Available"
-  }
-
-  private isGeneratedPurchaseReference(reference: string | null | undefined) {
-    return /^(PUR|PURCHASE)-\d+$/i.test(reference?.trim() || "")
-  }
 }

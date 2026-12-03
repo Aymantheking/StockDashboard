@@ -8,7 +8,8 @@ const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function port(){const server=net.createServer();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const n=server.address().port;await new Promise(resolve=>server.close(resolve));return n}
 async function main(){
  const connection={host:process.env.DB_HOST||'localhost',port:Number(process.env.DB_PORT||5432),user:process.env.DB_USERNAME||'postgres',password:process.env.DB_PASSWORD||'postgres',database:process.env.DB_DATABASE||'stock_dashboard'}
- const database=`stock_office_ui_${randomBytes(8).toString('hex')}`,control=new Client(connection),out=path.join(root,'artifacts/office-ui')
+ const database=`stock_office_ui_${randomBytes(8).toString('hex')}`,control=new Client(connection),out=path.join(root,'artifacts/generated/office-ui')
+ fs.mkdirSync(out,{recursive:true})
  const profileDir=path.join(os.tmpdir(),`scalian-office-ui-${randomBytes(8).toString('hex')}`),chrome='C:/Program Files/Google/Chrome/Application/chrome.exe'
  let created=false,app,vite,processChrome,ws,failureScreenshot,debugEval
  try{
@@ -54,7 +55,7 @@ async function main(){
   let initScript=await call('Page.addScriptToEvaluateOnNewDocument',{source:`try{localStorage.setItem('stockdashboard_token',${JSON.stringify(token)});localStorage.setItem('stockdashboard_user',${JSON.stringify(JSON.stringify(admin.user))});localStorage.setItem('stockdashboard_sidebar_collapsed','false')}catch{}`})
   const evaluate=async expression=>{const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value}
   const until=async expression=>{for(let i=0;i<100;i++){if(await evaluate(`Boolean(${expression})`))return;await wait(100)}throw Error(`Timed out: ${expression}`)}
-  const clickText=async text=>{const clicked=await evaluate(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)});b?.click();return !!b})()`);assert(clicked,`Button not found: ${text}`)}
+  const clickText=async text=>{const clicked=await evaluate(`(()=>{const b=[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}||b.querySelector('span')?.textContent.trim()===${JSON.stringify(text)});b?.click();return !!b})()`);assert(clicked,`Button not found: ${text}`)}
   const screenshot=async name=>{console.log(`Capturing ${name}`);const result=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.join(out,name),Buffer.from(result.data,'base64'))}
   console.log('Loading application')
   failureScreenshot=screenshot;debugEval=evaluate
@@ -94,7 +95,7 @@ async function main(){
   await screenshot('desktop-my-workspace.png')
   await clickText('Collaborators');await until("document.body.innerText.includes('QA Admin') && [...document.querySelectorAll('button')].some(b=>b.textContent.includes('Workspace & Equipment'))")
   await evaluate("(()=>{const row=[...document.querySelectorAll('tr')].find(r=>r.innerText.includes('QA Admin'));[...row.querySelectorAll('button')].find(b=>b.textContent.includes('Workspace & Equipment')).click()})()")
-  await until("document.querySelector('.employee-workspace-administration select')")
+  await until("document.querySelector('.employee-workspace-administration select') && document.body.innerText.includes('QA-ASSET-001')")
   assert((await evaluate('document.body.innerText')).includes('Responsible Manager'));assert((await evaluate('document.body.innerText')).includes('QA-ASSET-001'));assert.equal(await evaluate("!!document.querySelector('.employee-assignment-controls')"),true);await screenshot('desktop-employee-profile.png')
   await clickText('Close')
   await clickText('Office Map');await until("document.querySelector('[data-space-id=\"S.R2\"]')")
@@ -115,7 +116,13 @@ async function main(){
   assert(mobile.body<=mobile.viewport+1,`Mobile document overflow: ${JSON.stringify(mobile)}`)
   assert.equal(mobile.sidebar,'flex')
   await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:initScript.identifier})
-  async function loginAs(user){const actorToken=jwt.sign({id:user.id},process.env.JWT_SECRET,{expiresIn:'10m'});initScript=await call('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('stockdashboard_token',${JSON.stringify(actorToken)});localStorage.setItem('stockdashboard_user',${JSON.stringify(JSON.stringify(user))});localStorage.setItem('stockdashboard_sidebar_collapsed','true')`});await call('Page.reload');await until("document.querySelector('[aria-label=\"Expand sidebar\"]')");await evaluate("document.querySelector('[aria-label=\"Expand sidebar\"]').click()");await until("document.body.innerText.includes('My Workspace')");await clickText('My Workspace');await until("document.querySelector('.office-workspace-form') && !document.querySelector('.office-workspace-form fieldset').disabled");await evaluate("document.querySelector('[aria-label=\"Collapse sidebar\"]').click()")}
+  async function loginAs(user){const actorToken=jwt.sign({id:user.id},process.env.JWT_SECRET,{expiresIn:'10m'});initScript=await call('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('stockdashboard_token',${JSON.stringify(actorToken)});localStorage.setItem('stockdashboard_user',${JSON.stringify(JSON.stringify(user))});localStorage.setItem('stockdashboard_sidebar_collapsed','true')`});await call('Page.reload');await until(`document.querySelector('header')?.textContent.includes(${JSON.stringify(user.name)}) && JSON.parse(localStorage.getItem('stockdashboard_user')||'{}').id===${user.id}`);if(user.id===unlinked.id){
+    // The preserved inventory GET/my loader creates a profile. Remove only that
+    // new synthetic empty profile in this disposable DB to exercise Office's
+    // legitimate unlinked state, rather than racing the root background loader.
+    let generated;for(let i=0;i<50;i++){generated=await m.findOneBy(Collaborator,{email:unlinked.email});if(generated)break;await wait(100)}
+    assert(generated,'Expected isolated inventory auto-profile fixture');await m.delete(Collaborator,{id:generated.id})
+   }await until("document.querySelector('[aria-label=\"Expand sidebar\"]')");await evaluate("document.querySelector('[aria-label=\"Expand sidebar\"]').click()");await until("document.body.innerText.includes('My Workspace')");await clickText('My Workspace');await until("document.querySelector('.office-workspace-form') && (document.querySelector('.office-context-note') || !document.querySelector('.office-workspace-form fieldset').disabled)");await evaluate("document.querySelector('[aria-label=\"Collapse sidebar\"]').click()")}
   await loginAs(member.user);await wait(500);assert.equal(await evaluate("!!document.querySelector('.workspace-information')"),false);assert.equal(await evaluate("!!document.querySelector('.office-context-note')"),false)
 
   const profileWidth=await evaluate('document.documentElement.scrollWidth')
@@ -123,8 +130,9 @@ async function main(){
   await screenshot('mobile-my-workspace.png')
   await call('Page.removeScriptToEvaluateOnNewDocument',{identifier:initScript.identifier});await loginAs(unlinked);await until("document.querySelector('.office-context-note')");assert.equal(await evaluate("document.querySelector('.office-workspace-form button[type=submit]').disabled"),true);assert(!(await evaluate('document.body.innerText')).includes('No linked employee profile.'));await screenshot('mobile-unlinked-workspace.png')
   assert.equal(errors.length,0,`Browser runtime errors: ${errors.join(', ')}`)
+  fs.rmSync(path.join(out,'failed.png'),{force:true})
   fs.writeFileSync(path.join(out,'verification.json'),JSON.stringify({desktop:{width:1440,height:1100},mobile:{...mobile,profileWidth},checks:['room geometry and identities','workstation keyboard selection','authorized occupant detail','zoom/reset/clear','redundant profile removal','My Workspace request form without profile card','linked and unlinked request guards','employee profile equipment retained','all three calendars have 28 slots','consecutive meeting selection and duration','workspace request table and details','Admin workspace approval through shared confirmation','employee administration responsible-manager control','meeting calendar integration','responsive document width','no runtime exceptions'],database:'Disposable QA database removed on completion'},null,2))
-  console.log('Office browser acceptance passed at desktop and mobile widths. Screenshots: artifacts/office-ui')
+  console.log('Office browser acceptance passed at desktop and mobile widths. Screenshots: artifacts/generated/office-ui')
  }catch(error){
   if(failureScreenshot)try{await failureScreenshot('failed.png')}catch{}
   if(debugEval)try{console.log(await debugEval('JSON.stringify({url:location.href,text:document.body.innerText.slice(0,4000)})'))}catch{}

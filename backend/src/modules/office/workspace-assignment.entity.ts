@@ -1,7 +1,7 @@
 import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn, UpdateDateColumn } from "typeorm"
 import { Schedule } from "./workspace-schedule"
 
-@Entity("workspace_assignments")
+@Entity({ name: "workspace_assignments", synchronize: false })
 export class WorkspaceAssignment implements Schedule {
   @PrimaryGeneratedColumn() id: number
   @Column({ type: "int" }) employeeId: number
@@ -17,7 +17,7 @@ export class WorkspaceAssignment implements Schedule {
   @UpdateDateColumn() updatedAt: Date
 }
 
-@Entity("workspace_change_requests")
+@Entity({ name: "workspace_change_requests", synchronize: false })
 export class WorkspaceChangeRequest extends WorkspaceAssignment {
   @Column({ type: "int", nullable: true }) currentAssignmentId: number | null
   @Column({ type: "int", nullable: true }) approverId: number | null
@@ -26,7 +26,7 @@ export class WorkspaceChangeRequest extends WorkspaceAssignment {
   @Column({ type: "text", default: "" }) decisionComment: string
 }
 
-@Entity("workspace_assignment_audit")
+@Entity({ name: "workspace_assignment_audit", synchronize: false })
 export class AssignmentAudit {
   @PrimaryGeneratedColumn() id: number
   @Column({ type: "int" }) assignmentId: number

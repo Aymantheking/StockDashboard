@@ -1,3 +1,9 @@
+import { syncLegacyPartFields } from "../parts/legacy-stock-fields"
+import { type CreateRequestInput, getExpectedReturnDate, validateRequestInput, validateReturnQuantities } from "./request-validation"
+import { recalculateTotalQuantity, releaseTrackedQuantity } from "./request-stock"
+import { adjustCollaboratorRating, applyReturnRatingRule } from "./request-return-rating"
+import { findOrCreateInventoryEmployee } from "../collaborators/inventory-employee"
+import { inventoryTransaction } from "../../common/inventory-transaction"
 import {
   BadRequestException,
   ForbiddenException,
@@ -10,7 +16,6 @@ import { AuthenticatedUser } from "../../common/authenticated-request"
 import { assertCanManageDivision, assertCanViewPart, assertPartForDivision, canViewDivision, canViewPart, userDivision } from "../../common/division-access"
 import {
   Collaborator,
-  CollaboratorGroup,
   Division,
 } from "../collaborators/collaborator.entity"
 import { RatingHistory } from "../collaborators/rating-history.entity"
@@ -20,18 +25,6 @@ import { NotificationsService } from "../notifications/notifications.service"
 import { SettingsService } from "../settings/settings.service"
 import { UserRole } from "../users/user.entity"
 import { PartRequest, RequestStatus, RequestType } from "./part-request.entity"
-
-type CreateRequestInput = {
-  collaboratorId?: number
-  partId: number
-  quantity: number
-  requestType: RequestType
-  reason: string
-  expectedReturnDate?: string
-  usageDate?: string
-  startDate?: string
-  dueDate?: string
-}
 
 type DeclareReturnInput = {
   goodQuantity: number
@@ -47,6 +40,16 @@ type ConfirmReturnInput = {
 
 @Injectable()
 export class RequestsService {
+  private inInventoryTransaction = false
+
+  private transaction<T>(work: (service: RequestsService) => Promise<T>): Promise<T> {
+    return inventoryTransaction(this.requestsRepository.manager, async manager => {
+      const service = new RequestsService(manager.getRepository(PartRequest), manager.getRepository(Part), manager.getRepository(Collaborator), manager.getRepository(RatingHistory), this.notificationsService.withManager(manager), this.settingsService.withManager(manager))
+      service.inInventoryTransaction = true
+      return work(service)
+    })
+  }
+
   constructor(
     @InjectRepository(PartRequest)
     private readonly requestsRepository: Repository<PartRequest>,
@@ -73,7 +76,8 @@ export class RequestsService {
     return requests.filter((request) => this.isInManagedDivision(request, user) && canViewPart(request.part, user))
   }
 
-  async findMyRequests(user: AuthenticatedUser) {
+  async findMyRequests(user: AuthenticatedUser): Promise<(Omit<PartRequest, "part"> & { part?: Part })[]> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.findMyRequests(user))
     const collaborator = await this.findOrCreateCollaboratorForUser(user)
 
     const requests = await this.requestsRepository.find({
@@ -84,8 +88,9 @@ export class RequestsService {
     return requests.map(request => canViewPart(request.part, user) ? request : { ...request, part: undefined })
   }
 
-  async create(input: CreateRequestInput, user: AuthenticatedUser) {
-    this.validateCreateInput(input)
+  async create(input: CreateRequestInput, user: AuthenticatedUser): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.create(input, user))
+    validateRequestInput(input)
 
     const collaborator = await this.resolveCollaborator(input, user)
     const part = await this.findPart(input.partId)
@@ -105,7 +110,7 @@ export class RequestsService {
       quantity: input.quantity,
       requestType: input.requestType,
       reason: input.reason.trim(),
-      expectedReturnDate: this.getExpectedReturnDate(input),
+      expectedReturnDate: getExpectedReturnDate(input),
       usageDate: input.requestType === RequestType.Reservation ? input.usageDate : null,
       startDate: input.requestType === RequestType.Borrow ? input.startDate : null,
       dueDate: input.requestType === RequestType.Borrow ? input.dueDate : null,
@@ -129,7 +134,8 @@ export class RequestsService {
     return savedRequest
   }
 
-  async approve(id: number, managerComment = "", user: AuthenticatedUser) {
+  async approve(id: number, managerComment = "", user: AuthenticatedUser): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.approve(id, managerComment, user))
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
 
@@ -151,7 +157,7 @@ export class RequestsService {
     } else {
       part.borrowedQuantity += request.quantity
     }
-    this.syncLegacyPartFields(part)
+    syncLegacyPartFields(part)
     await this.partsRepository.save(part)
 
     request.status =
@@ -176,7 +182,8 @@ export class RequestsService {
     return savedRequest
   }
 
-  async reject(id: number, managerComment = "", user: AuthenticatedUser) {
+  async reject(id: number, managerComment = "", user: AuthenticatedUser): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.reject(id, managerComment, user))
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
 
@@ -203,7 +210,8 @@ export class RequestsService {
     return savedRequest
   }
 
-  async returnRequest(id: number, managerComment = "", user: AuthenticatedUser) {
+  async returnRequest(id: number, managerComment = "", user: AuthenticatedUser): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.returnRequest(id, managerComment, user))
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
 
@@ -223,12 +231,12 @@ export class RequestsService {
 
     const part = await this.findPart(request.partId)
     if (request.status === RequestStatus.Reserved) {
-      this.releaseTrackedQuantity(part, "reservedQuantity", request.quantity)
+      releaseTrackedQuantity(part, "reservedQuantity", request.quantity)
     } else {
-      this.releaseTrackedQuantity(part, "borrowedQuantity", request.quantity)
+      releaseTrackedQuantity(part, "borrowedQuantity", request.quantity)
     }
     part.availableQuantity += request.quantity
-    this.recalculateTotalQuantity(part)
+    recalculateTotalQuantity(part)
     await this.partsRepository.save(part)
 
     request.status = RequestStatus.Returned
@@ -237,7 +245,10 @@ export class RequestsService {
     request.returnConfirmedAt = new Date()
     request.confirmedGoodQuantity = request.quantity
     request.confirmedDamagedQuantity = 0
-    await this.applyReturnRatingRule(request, user)
+    await applyReturnRatingRule(request, user, this.settingsService, {
+      collaborators: this.collaboratorsRepository,
+      history: this.ratingHistoryRepository,
+    })
 
     const savedRequest = await this.requestsRepository.save(request)
     await this.notificationsService.notifyCollaboratorEmail(
@@ -258,7 +269,8 @@ export class RequestsService {
     id: number,
     input: DeclareReturnInput,
     user: AuthenticatedUser
-  ) {
+  ): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.declareReturn(id, input, user))
     const request = await this.findOne(id)
     assertCanViewPart(request.part, user)
 
@@ -278,7 +290,7 @@ export class RequestsService {
       throw new BadRequestException("only active requests can be declared returned")
     }
 
-    this.validateReturnQuantities(
+    validateReturnQuantities(
       input.goodQuantity,
       input.damagedQuantity,
       request.quantity,
@@ -311,7 +323,8 @@ export class RequestsService {
     id: number,
     input: ConfirmReturnInput,
     user: AuthenticatedUser
-  ) {
+  ): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.confirmReturn(id, input, user))
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
 
@@ -319,7 +332,7 @@ export class RequestsService {
       throw new BadRequestException("only return pending requests can be confirmed")
     }
 
-    this.validateReturnQuantities(
+    validateReturnQuantities(
       input.confirmedGoodQuantity,
       input.confirmedDamagedQuantity,
       request.quantity,
@@ -328,13 +341,13 @@ export class RequestsService {
 
     const part = await this.findPart(request.partId)
     if (request.requestType === RequestType.Reservation) {
-      this.releaseTrackedQuantity(part, "reservedQuantity", request.quantity)
+      releaseTrackedQuantity(part, "reservedQuantity", request.quantity)
     } else {
-      this.releaseTrackedQuantity(part, "borrowedQuantity", request.quantity)
+      releaseTrackedQuantity(part, "borrowedQuantity", request.quantity)
     }
     part.availableQuantity += input.confirmedGoodQuantity
     part.damagedQuantity += input.confirmedDamagedQuantity
-    this.recalculateTotalQuantity(part)
+    recalculateTotalQuantity(part)
     await this.partsRepository.save(part)
 
     request.returnConfirmedAt = new Date()
@@ -348,7 +361,10 @@ export class RequestsService {
         ? RequestStatus.Damaged
         : RequestStatus.Returned
 
-    await this.applyReturnRatingRule(request, user)
+    await applyReturnRatingRule(request, user, this.settingsService, {
+      collaborators: this.collaboratorsRepository,
+      history: this.ratingHistoryRepository,
+    })
 
     const savedRequest = await this.requestsRepository.save(request)
     await this.notificationsService.resolveActionable("Requests", request.id)
@@ -366,7 +382,8 @@ export class RequestsService {
     return savedRequest
   }
 
-  async markDamaged(id: number, managerComment = "", user: AuthenticatedUser) {
+  async markDamaged(id: number, managerComment = "", user: AuthenticatedUser): Promise<PartRequest> {
+    if (!this.inInventoryTransaction) return this.transaction(service => service.markDamaged(id, managerComment, user))
     const request = await this.findOne(id)
     this.assertCanManageRequest(request, user)
 
@@ -382,15 +399,16 @@ export class RequestsService {
 
     const part = await this.findPart(request.partId)
     if (request.status === RequestStatus.Reserved) {
-      this.releaseTrackedQuantity(part, "reservedQuantity", request.quantity)
+      releaseTrackedQuantity(part, "reservedQuantity", request.quantity)
     } else {
-      this.releaseTrackedQuantity(part, "borrowedQuantity", request.quantity)
+      releaseTrackedQuantity(part, "borrowedQuantity", request.quantity)
     }
     part.damagedQuantity += request.quantity
-    this.recalculateTotalQuantity(part)
+    recalculateTotalQuantity(part)
     await this.partsRepository.save(part)
 
-    await this.adjustCollaboratorRating(
+    await adjustCollaboratorRating(
+      { collaborators: this.collaboratorsRepository, history: this.ratingHistoryRepository },
       request.collaborator,
       -1,
       "Damaged return: -1",
@@ -425,92 +443,6 @@ export class RequestsService {
     return user.role === UserRole.InventoryManager && canViewDivision(request.collaborator?.division, user)
   }
 
-  private validateCreateInput(input: CreateRequestInput) {
-    if (!Number.isInteger(input.partId)) {
-      throw new BadRequestException("partId is required")
-    }
-
-    if (!Number.isInteger(input.quantity) || input.quantity <= 0) {
-      throw new BadRequestException("quantity must be greater than 0")
-    }
-
-    if (!Object.values(RequestType).includes(input.requestType)) {
-      throw new BadRequestException("requestType is invalid")
-    }
-
-    if (!input.reason?.trim()) {
-      throw new BadRequestException("reason is required")
-    }
-
-    if (input.requestType === RequestType.Reservation && !input.usageDate) {
-      throw new BadRequestException("usageDate is required for reservations")
-    }
-
-    if (input.requestType === RequestType.Reservation && this.isPastDate(input.usageDate)) {
-      throw new BadRequestException("Date cannot be in the past")
-    }
-
-    if (input.requestType === RequestType.Borrow) {
-      if (!input.startDate) {
-        throw new BadRequestException("startDate is required for borrowing")
-      }
-
-      if (!input.dueDate) {
-        throw new BadRequestException("dueDate is required for borrowing")
-      }
-
-      if (input.dueDate < input.startDate) {
-        throw new BadRequestException("dueDate must be after or equal startDate")
-      }
-
-      if (this.isPastDate(input.startDate) || this.isPastDate(input.dueDate)) {
-        throw new BadRequestException("Date cannot be in the past")
-      }
-    }
-  }
-
-  private validateReturnQuantities(
-    goodQuantity: number,
-    damagedQuantity: number,
-    totalQuantity: number,
-    comment?: string
-  ) {
-    if (
-      !Number.isInteger(Number(goodQuantity)) ||
-      !Number.isInteger(Number(damagedQuantity)) ||
-      goodQuantity < 0 ||
-      damagedQuantity < 0
-    ) {
-      throw new BadRequestException("return quantities must be zero or greater")
-    }
-
-    if (goodQuantity + damagedQuantity !== totalQuantity) {
-      throw new BadRequestException(
-        "good and damaged quantities must equal original quantity"
-      )
-    }
-
-    if (damagedQuantity > 0 && !comment?.trim()) {
-      throw new BadRequestException("comment is required for damaged returns")
-    }
-  }
-
-  private isPastDate(value?: string) {
-    if (!value) {
-      return false
-    }
-
-    return value < new Date().toISOString().slice(0, 10)
-  }
-
-  private getExpectedReturnDate(input: CreateRequestInput) {
-    if (input.requestType === RequestType.Reservation) {
-      return input.usageDate
-    }
-
-    return input.dueDate
-  }
-
   private async resolveCollaborator(
     input: CreateRequestInput,
     user: AuthenticatedUser
@@ -536,27 +468,7 @@ export class RequestsService {
 
   private async findOrCreateCollaboratorForUser(user: AuthenticatedUser) {
     const division = user.role === UserRole.Admin ? Division.Admin : this.requireDivision(user)
-    const existingCollaborator = await this.collaboratorsRepository.findOne({
-      where: { email: user.email },
-    })
-
-    if (existingCollaborator) {
-      if (existingCollaborator.division !== division) {
-        existingCollaborator.division = division
-        return this.collaboratorsRepository.save(existingCollaborator)
-      }
-      return existingCollaborator
-    }
-
-    const collaborator = this.collaboratorsRepository.create({
-      name: user.name || user.email,
-      email: user.email,
-      division,
-      group: (user.group as CollaboratorGroup) || CollaboratorGroup.Group1,
-      role: user.role,
-    })
-
-    return this.collaboratorsRepository.save(collaborator)
+    return findOrCreateInventoryEmployee(this.collaboratorsRepository, user, division, user.role)
   }
 
   private requireDivision(user: AuthenticatedUser): Division {
@@ -573,113 +485,5 @@ export class RequestsService {
     }
 
     return part
-  }
-
-  private syncLegacyPartFields(part: Part) {
-    part.quantity = part.availableQuantity
-    part.status = part.availableQuantity > 0 ? "Available" : "Not Available"
-  }
-
-  private releaseTrackedQuantity(
-    part: Part,
-    field: "reservedQuantity" | "borrowedQuantity",
-    quantity: number
-  ) {
-    if (part[field] < quantity) {
-      throw new BadRequestException(
-        `${field} cannot be reduced below zero for this return`
-      )
-    }
-
-    part[field] -= quantity
-  }
-
-  private recalculateTotalQuantity(part: Part) {
-    part.totalQuantity =
-      part.availableQuantity +
-      part.reservedQuantity +
-      part.borrowedQuantity +
-      part.damagedQuantity
-    this.syncLegacyPartFields(part)
-  }
-
-  private async applyReturnRatingRule(
-    request: PartRequest,
-    user: AuthenticatedUser
-  ) {
-    const hasDamage = (request.confirmedDamagedQuantity || 0) > 0
-    const isLate =
-      request.requestType === RequestType.Borrow &&
-      Boolean(request.dueDate && request.returnDeclaredAt) &&
-      request.returnDeclaredAt!.getTime() >
-        new Date(`${request.dueDate}T23:59:59.999`).getTime()
-
-    if (!hasDamage && !isLate) {
-      return
-    }
-
-    const ratingRules = await this.settingsService.getRatingRules()
-    const damagedPenalty =
-      (request.confirmedDamagedQuantity || 0) *
-      ratingRules.damagedItemPenaltyStars
-    const latePenalty = isLate ? ratingRules.lateReturnPenaltyStars : 0
-    const totalPenalty = damagedPenalty + latePenalty
-    const penalty = -totalPenalty
-    const reason =
-      hasDamage && isLate
-        ? `Damaged and late return: -${totalPenalty}`
-        : hasDamage
-          ? `Damaged return: -${damagedPenalty}`
-          : `Late return: -${latePenalty}`
-
-    await this.adjustCollaboratorRating(
-      request.collaborator,
-      penalty,
-      reason,
-      user.email,
-      request.id
-    )
-  }
-
-  private async adjustCollaboratorRating(
-    collaborator: Collaborator | undefined,
-    delta: number,
-    reason: string,
-    changedBy: string,
-    requestId?: number
-  ) {
-    if (!collaborator) {
-      return
-    }
-
-    if (requestId) {
-      const existingHistory = await this.ratingHistoryRepository.findOne({
-        where: { requestId },
-      })
-      if (existingHistory) {
-        return
-      }
-    }
-
-    const previousRating = collaborator.rating || 5
-    const nextRating = Math.max(1, Math.min(5, previousRating + delta))
-
-    if (nextRating === previousRating && !requestId) {
-      return
-    }
-
-    if (nextRating !== previousRating) {
-      collaborator.rating = nextRating
-      await this.collaboratorsRepository.save(collaborator)
-    }
-
-    await this.ratingHistoryRepository.save({
-      requestId: requestId || null,
-      collaboratorId: collaborator.id,
-      previousRating,
-      newRating: nextRating,
-      reason,
-      changedBy,
-    })
   }
 }

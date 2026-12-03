@@ -23,7 +23,7 @@ export type FilterField<T> = {
   key: string
   label: string
   type: FilterFieldType
-  options?: string[]
+  options?: readonly string[]
   getValue: (item: T) => string | number | null | undefined
 }
 
